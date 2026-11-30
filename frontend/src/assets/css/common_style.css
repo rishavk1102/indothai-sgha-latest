@@ -1996,6 +1996,48 @@ ease;
 .pricing-data-table--invoices td:nth-child(5) {
     width: 12%;
 }
+.pricing-data-table--credits th:nth-child(1),
+.pricing-data-table--credits td:nth-child(1),
+.pricing-data-table--credits th:nth-child(3),
+.pricing-data-table--credits td:nth-child(3) {
+    width: 26%;
+}
+.pricing-data-table--credits th:nth-child(2),
+.pricing-data-table--credits td:nth-child(2) {
+    width: 24%;
+}
+.billing-list-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    background: #fff;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+}
+.billing-list-tabs button {
+    border: 0;
+    background: transparent;
+    color: #6b7280;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.2;
+    padding: 7px 12px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+.billing-list-tabs button.is-active {
+    background: #06b6d4;
+    color: #fff;
+}
+.billing-list-tabs__count {
+    display: inline-block;
+    margin-left: 6px;
+    min-width: 1.25em;
+    font-size: 12px;
+    font-weight: 600;
+    opacity: 0.75;
+}
 .pricing-section-card {
     border: 1px solid #e9ecef;
     border-radius: 10px;

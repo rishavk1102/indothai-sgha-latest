@@ -334,9 +334,10 @@ const Billing = () => {
       setError("Select at least one line that was paid.");
       return;
     }
+    setError("");
     setLoading(true);
     try {
-      const res = await api.post(
+      await api.post(
         `/billing/invoices/${encodedPage}/${detail.invoice_id}/credit-note`,
         {
           mode: creditMode,
@@ -346,7 +347,7 @@ const Billing = () => {
         }
       );
       setCreditOpen(false);
-      setDetail(res.data?.invoice || detail);
+      await loadDetail(detail.invoice_id);
     } catch (err) {
       setError(err.response?.data?.message || err.message);
     } finally {
@@ -775,7 +776,7 @@ const Billing = () => {
             name="credit-mode"
             id="credit-mode-full"
             className="mb-2"
-            label={`Full payment · ${money(remainingDue, detail.currency)}`}
+            label={`Remaining payment · ${money(remainingDue, detail.currency)}`}
             checked={creditMode === "full"}
             onChange={() => setCreditMode("full")}
           />
@@ -885,13 +886,10 @@ const Billing = () => {
 
           {creditMode ? (
             <p className="mb-2 fw-semibold">
-              Credit {money(creditPreview(), detail.currency)}
+              This payment {money(creditPreview(), detail.currency)}
             </p>
           ) : null}
-          <p className="mb-0 text-muted small">
-            Use Void only when you need a full replacement invoice for the same
-            FHRs.
-          </p>
+          {error ? <div className="alert alert-danger mb-0 py-2">{error}</div> : null}
         </Dialog>
 
         <Dialog

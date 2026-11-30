@@ -167,15 +167,20 @@ async function liveInvoiceFhrIds(transaction) {
 async function nextInvoiceNo(businessId, transaction) {
   const fy = fyLabel(new Date());
   const prefix = `ITH-${businessId || 0}-${fy}-`;
-  const latest = await Invoice.findOne({
-    where: { invoice_no: { [Op.like]: `${prefix}%` } },
-    order: [['invoice_id', 'DESC']],
+  const rows = await Invoice.findAll({
+    where: {
+      [Op.or]: [
+        { invoice_no: { [Op.like]: `${prefix}%` } },
+        { invoice_no: { [Op.like]: `CN-${prefix}%` } },
+      ],
+    },
+    attributes: ['invoice_no'],
     transaction,
   });
   let seq = 1;
-  if (latest?.invoice_no) {
-    const n = Number(String(latest.invoice_no).split('-').pop());
-    if (Number.isFinite(n)) seq = n + 1;
+  for (const row of rows) {
+    const n = Number(String(row.invoice_no).split('-').pop());
+    if (Number.isFinite(n) && n >= seq) seq = n + 1;
   }
   return `${prefix}${String(seq).padStart(4, '0')}`;
 }
@@ -502,7 +507,7 @@ async function voidInvoice(invoiceId, options = {}) {
  */
 async function createCreditNote(invoiceId, options = {}) {
   const id = Number(invoiceId);
-  return sequelize.transaction(async (transaction) => {
+  await sequelize.transaction(async (transaction) => {
     const source = await Invoice.findByPk(id, {
       include: invoiceInclude,
       transaction,

@@ -244,8 +244,13 @@ router.post(
       return res.status(201).json({ invoice });
     } catch (error) {
       console.error('Credit note failed:', error);
+      const duplicate =
+        error.name === 'SequelizeUniqueConstraintError' ||
+        error.original?.code === 'ER_DUP_ENTRY';
       return res.status(400).json({
-        message: error.message || 'Failed to create credit note',
+        message: duplicate
+          ? 'Could not assign a credit note number. Try again.'
+          : error.message || 'Failed to create credit note',
       });
     }
   }

@@ -93,6 +93,11 @@ const Invoice = sequelize.define(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
+    // Why a credit note (refund) was issued. Always set on new credit notes.
+    credit_reason: {
+      type: DataTypes.STRING(512),
+      allowNull: true,
+    },
     unlocked_by: {
       type: DataTypes.INTEGER,
       allowNull: true,

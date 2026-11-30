@@ -14,11 +14,14 @@ const FhrChargeLine = require('../NewModels/FhrChargeLine');
 const Invoice = require('../NewModels/Invoice');
 const InvoiceLine = require('../NewModels/InvoiceLine');
 const InvoiceFhr = require('../NewModels/InvoiceFhr');
+const InvoicePayment = require('../NewModels/InvoicePayment');
 const {
   resolveCreditNotePlan,
   creditAbsTotal,
   creditedTotal,
-  remainingAfterCredits,
+  receivedTotal,
+  refundableAmount,
+  settlement,
 } = require('./creditNotePlan');
 
 /** Header fields shown under the logo on Tax Invoice / FHR PDFs. */
@@ -145,6 +148,15 @@ const invoiceInclude = [
     required: false,
   },
 ];
+
+/** Serialise payments / credit notes on one invoice so totals cannot race. */
+async function lockInvoice(invoiceId, transaction) {
+  await Invoice.findByPk(Number(invoiceId), {
+    attributes: ['invoice_id'],
+    lock: transaction.LOCK.UPDATE,
+    transaction,
+  });
+}
 
 async function liveInvoiceFhrIds(transaction) {
   const links = await InvoiceFhr.findAll({
@@ -489,6 +501,18 @@ async function voidInvoice(invoiceId, options = {}) {
     if (invoice.status !== 'Issued') {
       throw new Error('Only an Issued invoice can be voided');
     }
+    const [payments, credits] = await Promise.all([
+      InvoicePayment.count({ where: { invoice_id: id }, transaction }),
+      Invoice.count({
+        where: { credits_invoice_id: id, status: 'Credit note' },
+        transaction,
+      }),
+    ]);
+    if (payments || credits) {
+      throw new Error(
+        'This invoice has payments or credit notes recorded, so it cannot be voided. Issue a credit note to refund the client instead.'
+      );
+    }
     await invoice.update(
       {
         status: 'Voided',
@@ -502,12 +526,15 @@ async function voidInvoice(invoiceId, options = {}) {
 }
 
 /**
- * Issued invoices are immutable. Corrections use a credit note (negated lines).
+ * A credit note is a refund of money the client already paid on an Issued
+ * invoice. The invoice itself stays unchanged; the credit note is its own
+ * document (own number + PDF) linked back to it.
  * Does not free FHRs — void the original if you need a replacement invoice.
  */
 async function createCreditNote(invoiceId, options = {}) {
   const id = Number(invoiceId);
   await sequelize.transaction(async (transaction) => {
+    await lockInvoice(id, transaction);
     const source = await Invoice.findByPk(id, {
       include: invoiceInclude,
       transaction,
@@ -520,25 +547,41 @@ async function createCreditNote(invoiceId, options = {}) {
       throw new Error('Source invoice has no lines');
     }
 
-    const prior = await Invoice.findAll({
-      where: { credits_invoice_id: source.invoice_id, status: 'Credit note' },
-      attributes: ['grand_total'],
-      transaction,
-    });
-    const remaining = remainingAfterCredits(source.grand_total, prior);
-    if (!(remaining > 0)) {
-      throw new Error('This invoice is already fully credited');
+    const reason = String(options.reason || '').trim();
+    if (!reason) {
+      throw new Error('Enter a reason for the credit note');
+    }
+
+    const [prior, payments] = await Promise.all([
+      Invoice.findAll({
+        where: { credits_invoice_id: source.invoice_id, status: 'Credit note' },
+        attributes: ['grand_total'],
+        transaction,
+      }),
+      InvoicePayment.findAll({
+        where: { invoice_id: source.invoice_id },
+        attributes: ['amount'],
+        transaction,
+      }),
+    ]);
+    const refundable = refundableAmount(payments, prior);
+    if (!(refundable > 0)) {
+      throw new Error(
+        payments.length
+          ? 'Everything the client paid has already been refunded'
+          : 'No payment has been recorded on this invoice yet, so there is nothing to refund. Record the payment first.'
+      );
     }
 
     const mode = String(options.mode || 'full').toLowerCase();
     const plan =
       mode === 'full'
-        ? { type: 'amount', amount: remaining }
+        ? { type: 'amount', amount: refundable }
         : resolveCreditNotePlan(source.lines, options);
     const thisCredit = creditAbsTotal(plan);
-    if (thisCredit > remaining + 0.009) {
+    if (thisCredit > refundable + 0.009) {
       throw new Error(
-        `Credit cannot exceed the remaining ${remaining.toFixed(2)}`
+        `A refund cannot exceed the ${refundable.toFixed(2)} the client has paid and not yet had refunded`
       );
     }
 
@@ -568,6 +611,7 @@ async function createCreditNote(invoiceId, options = {}) {
         bill_to: source.bill_to,
         bill_from: source.bill_from,
         credits_invoice_id: source.invoice_id,
+        credit_reason: reason.slice(0, 512),
         issued_by: options.issued_by || null,
         issued_at: new Date(),
         approved_by: options.issued_by || null,
@@ -583,7 +627,7 @@ async function createCreditNote(invoiceId, options = {}) {
               invoice_id: credit.invoice_id,
               fhr_id: source.lines[0]?.fhr_id || null,
               charge_line_id: null,
-              description: `Payment received on ${source.invoice_no}`,
+              description: `Refund against ${source.invoice_no}`,
               line_type: 'credit',
               qty: 1,
               unit: 'Each',
@@ -609,6 +653,100 @@ async function createCreditNote(invoiceId, options = {}) {
     if (creditLines.length) {
       await InvoiceLine.bulkCreate(creditLines, { transaction });
     }
+  });
+  return getInvoice(id);
+}
+
+function isoDate(value) {
+  if (!value) return new Date().toISOString().slice(0, 10);
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) throw new Error('Enter a valid payment date');
+  return d.toISOString().slice(0, 10);
+}
+
+/** Record money received from the client against an Issued invoice. */
+async function recordPayment(invoiceId, payload = {}) {
+  const id = Number(invoiceId);
+  await sequelize.transaction(async (transaction) => {
+    await lockInvoice(id, transaction);
+    const invoice = await Invoice.findByPk(id, { transaction });
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status !== 'Issued') {
+      throw new Error('Payments can only be recorded on an Issued invoice');
+    }
+
+    const amount = toMoney(payload.amount);
+    if (!(amount > 0)) throw new Error('Enter the amount received');
+
+    const existing = await InvoicePayment.findAll({
+      where: { invoice_id: id },
+      attributes: ['amount'],
+      transaction,
+    });
+    const { balance_due } = settlement(invoice.grand_total, existing, []);
+    if (!(balance_due > 0)) {
+      throw new Error('This invoice is already fully paid');
+    }
+    if (amount > balance_due + 0.009) {
+      throw new Error(
+        `Amount cannot exceed the balance due of ${balance_due.toFixed(2)}`
+      );
+    }
+
+    await InvoicePayment.create(
+      {
+        invoice_id: id,
+        amount,
+        received_on: isoDate(payload.received_on),
+        method: payload.method ? String(payload.method).slice(0, 32) : null,
+        reference: payload.reference
+          ? String(payload.reference).slice(0, 128)
+          : null,
+        recorded_by: payload.recorded_by || null,
+      },
+      { transaction }
+    );
+  });
+  return getInvoice(id);
+}
+
+/** Remove a mis-keyed payment. Blocked if a refund already relies on it. */
+async function deletePayment(invoiceId, paymentId) {
+  const id = Number(invoiceId);
+  await sequelize.transaction(async (transaction) => {
+    await lockInvoice(id, transaction);
+    const invoice = await Invoice.findByPk(id, { transaction });
+    if (!invoice) throw new Error('Invoice not found');
+    if (invoice.status !== 'Issued') {
+      throw new Error('Payments can only be changed on an Issued invoice');
+    }
+    const payment = await InvoicePayment.findOne({
+      where: { payment_id: Number(paymentId), invoice_id: id },
+      transaction,
+    });
+    if (!payment) throw new Error('Payment not found');
+
+    const [payments, credits] = await Promise.all([
+      InvoicePayment.findAll({
+        where: { invoice_id: id },
+        attributes: ['payment_id', 'amount'],
+        transaction,
+      }),
+      Invoice.findAll({
+        where: { credits_invoice_id: id, status: 'Credit note' },
+        attributes: ['grand_total'],
+        transaction,
+      }),
+    ]);
+    const remaining = payments.filter(
+      (row) => row.payment_id !== payment.payment_id
+    );
+    if (creditedTotal(credits) > receivedTotal(remaining) + 0.009) {
+      throw new Error(
+        'A credit note refunds money from this payment, so it cannot be removed'
+      );
+    }
+    await payment.destroy({ transaction });
   });
   return getInvoice(id);
 }
@@ -844,60 +982,76 @@ async function getInvoice(invoiceId) {
     };
   }
 
-  return attachCreditNotes(plain);
+  return attachSettlement(plain);
 }
 
-async function attachCreditNotes(plain) {
+/**
+ * Adds payments, credit notes (refunds) and the running settlement numbers
+ * to an invoice's JSON. Credit notes carry their own lines so a credit note
+ * PDF can be drawn from the invoice detail alone.
+ */
+async function attachSettlement(plain) {
   if (!plain?.invoice_id) return plain;
   if (plain.status === 'Credit note') {
+    plain.payments = [];
     plain.credit_notes = [];
-    plain.credited_total = 0;
-    plain.remaining_due = 0;
+    Object.assign(plain, settlement(0, [], []));
     return plain;
   }
 
-  const notes = await Invoice.findAll({
-    where: {
-      credits_invoice_id: plain.invoice_id,
-      status: 'Credit note',
-    },
-    attributes: [
-      'invoice_id',
-      'invoice_no',
-      'grand_total',
-      'issued_at',
-      'currency',
-    ],
-    include: [
-      {
-        model: InvoiceLine,
-        as: 'lines',
-        attributes: ['line_type'],
-        separate: true,
+  const [payments, notes] = await Promise.all([
+    InvoicePayment.findAll({
+      where: { invoice_id: plain.invoice_id },
+      order: [
+        ['received_on', 'ASC'],
+        ['payment_id', 'ASC'],
+      ],
+    }),
+    Invoice.findAll({
+      where: {
+        credits_invoice_id: plain.invoice_id,
+        status: 'Credit note',
       },
-    ],
-    order: [
-      ['issued_at', 'ASC'],
-      ['invoice_id', 'ASC'],
-    ],
-  });
+      attributes: [
+        'invoice_id',
+        'invoice_no',
+        'subtotal',
+        'tax_total',
+        'grand_total',
+        'issued_at',
+        'currency',
+        'credit_reason',
+      ],
+      include: [
+        {
+          model: InvoiceLine,
+          as: 'lines',
+          separate: true,
+          order: [['invoice_line_id', 'ASC']],
+        },
+      ],
+      order: [
+        ['issued_at', 'ASC'],
+        ['invoice_id', 'ASC'],
+      ],
+    }),
+  ]);
+
+  plain.payments = payments.map((row) => row.toJSON());
   plain.credit_notes = notes.map((row) => {
     const note = row.toJSON();
     const isAmount = (note.lines || []).some(
       (line) => String(line.line_type || '') === 'credit'
     );
-    delete note.lines;
     return { ...note, is_amount: isAmount };
   });
-  plain.credited_total = creditedTotal(plain.credit_notes);
-  plain.remaining_due = remainingAfterCredits(
-    plain.grand_total,
-    plain.credit_notes
+  Object.assign(
+    plain,
+    settlement(plain.grand_total, plain.payments, plain.credit_notes)
   );
   plain.has_amount_credit = plain.credit_notes.some((note) => note.is_amount);
   return plain;
 }
-
 async function listInvoices({ status } = {}) {
   const where = {};
   if (status) where.status = status;
@@ -916,6 +1070,8 @@ module.exports = {
   issueInvoice,
   voidInvoice,
   createCreditNote,
+  recordPayment,
+  deletePayment,
   unlockInvoice,
   updateInvoiceLine,
   deleteInvoiceLine,
@@ -923,5 +1079,5 @@ module.exports = {
   addInvoiceLineFromTariff,
   getInvoice,
   listInvoices,
-  attachCreditNotes,
+  attachSettlement,
 };

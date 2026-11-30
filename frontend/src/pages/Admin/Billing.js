@@ -13,14 +13,14 @@ import {
   EMPLOYEE_ROUTES,
   PAGE_PERMISSION_NAMES,
 } from "../../components/EmployeePageChrome";
-import { downloadInvoicePdf } from "../../utils/invoicePdf";
+import { downloadCreditNotePdf, downloadInvoicePdf } from "../../utils/invoicePdf";
 
 const PAGE_NAME = PAGE_PERMISSION_NAMES.billing;
 const encodedPage = encodeURIComponent(PAGE_NAME);
 
 const money = (value, currency = "INR") => {
   const n = Number(value);
-  if (!Number.isFinite(n)) return "—";
+  if (!Number.isFinite(n)) return "â";
   try {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -33,18 +33,18 @@ const money = (value, currency = "INR") => {
 };
 
 /** Free typing: "1", "1.", "10.5". Reject extra decimals / junk. */
-const PAID_AMOUNT_RE = /^\d*\.?\d{0,2}$/;
+const AMOUNT_RE = /^\d*\.?\d{0,2}$/;
 
-const paidAmountNumber = (raw) => {
+const amountNumber = (raw) => {
   const v = String(raw ?? "").trim();
   if (!v || v === ".") return null;
   const n = Number(v);
   return Number.isFinite(n) ? n : null;
 };
 
-const paidAmountIssue = (raw, max, currency) => {
-  const n = paidAmountNumber(raw);
-  if (n == null) return "Enter the amount that was paid.";
+const amountIssue = (raw, max, currency, label = "an amount") => {
+  const n = amountNumber(raw);
+  if (n == null) return `Enter ${label}.`;
   if (!(n > 0)) return "Amount must be greater than 0.";
   if (max > 0 && n > max + 0.009) {
     return `Cannot exceed ${money(max, currency)}`;
@@ -52,25 +52,20 @@ const paidAmountIssue = (raw, max, currency) => {
   return "";
 };
 
-const remainingDueOf = (invoice) => {
-  if (
-    invoice?.remaining_due != null &&
-    Number.isFinite(Number(invoice.remaining_due))
-  ) {
-    return Math.max(0, Number(invoice.remaining_due));
+const balanceDueOf = (invoice) => {
+  if (invoice?.balance_due != null && Number.isFinite(Number(invoice.balance_due))) {
+    return Math.max(0, Number(invoice.balance_due));
   }
-  const notes = Array.isArray(invoice?.credit_notes)
-    ? invoice.credit_notes
-    : [];
-  const credited = notes.reduce(
-    (sum, note) => sum + Math.abs(Number(note.grand_total || 0)),
-    0
-  );
-  return Math.max(0, (Number(invoice?.grand_total) || 0) - credited);
+  return Math.max(0, Number(invoice?.grand_total) || 0);
 };
 
+/** Paid so far minus refunds already given: the most a credit note can refund. */
+const refundableOf = (invoice) =>
+  Math.max(0, Number(invoice?.refundable) || 0);
+
+const todayIso = () => new Date().toISOString().slice(0, 10);
 const receivedDate = (value) => {
-  if (!value) return "—";
+  if (!value) return "â";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString("en-GB", {
@@ -121,6 +116,13 @@ const Billing = () => {
   const [creditMode, setCreditMode] = useState(null);
   const [creditAmount, setCreditAmount] = useState("");
   const [creditLineIds, setCreditLineIds] = useState([]);
+  const [creditReason, setCreditReason] = useState("");
+  const [payOpen, setPayOpen] = useState(false);
+  const [payAmount, setPayAmount] = useState("");
+  const [payDate, setPayDate] = useState(todayIso());
+  const [payMethod, setPayMethod] = useState("");
+  const [payRef, setPayRef] = useState("");
+  const [removePayment, setRemovePayment] = useState(null);
 
   const relatedLinks = [
     { label: "SGHA Tariffs", to: EMPLOYEE_ROUTES.sghaTariffs },
@@ -318,12 +320,13 @@ const Billing = () => {
 
   const createCreditNote = async () => {
     if (!detail?.invoice_id || !creditMode) return;
-    const remainingDue = remainingDueOf(detail);
-    if (creditMode === "partial") {
-      const issue = paidAmountIssue(
+    const refundable = refundableOf(detail);
+    if (creditMode === "amount") {
+      const issue = amountIssue(
         creditAmount,
-        remainingDue,
-        detail?.currency
+        refundable,
+        detail?.currency,
+        "the amount to refund"
       );
       if (issue) {
         setError(issue);
@@ -331,7 +334,11 @@ const Billing = () => {
       }
     }
     if (creditMode === "lines" && !creditLineIds.length) {
-      setError("Select at least one line that was paid.");
+      setError("Select at least one line to refund.");
+      return;
+    }
+    if (!creditReason.trim()) {
+      setError("Enter a reason for the credit note.");
       return;
     }
     setError("");
@@ -342,8 +349,9 @@ const Billing = () => {
         {
           mode: creditMode,
           amount:
-            creditMode === "partial" ? paidAmountNumber(creditAmount) : undefined,
+            creditMode === "amount" ? amountNumber(creditAmount) : undefined,
           line_ids: creditMode === "lines" ? creditLineIds : undefined,
+          reason: creditReason.trim(),
         }
       );
       setCreditOpen(false);
@@ -359,13 +367,14 @@ const Billing = () => {
     setCreditMode(null);
     setCreditAmount("");
     setCreditLineIds([]);
+    setCreditReason("");
     setError("");
     setCreditOpen(true);
   };
 
   const creditPreview = () => {
-    if (creditMode === "full") return remainingDueOf(detail);
-    if (creditMode === "partial") return paidAmountNumber(creditAmount) || 0;
+    if (creditMode === "full") return refundableOf(detail);
+    if (creditMode === "amount") return amountNumber(creditAmount) || 0;
     if (creditMode === "lines") {
       return (detail?.lines || [])
         .filter((line) => creditLineIds.includes(line.invoice_line_id))
@@ -378,16 +387,20 @@ const Billing = () => {
     return 0;
   };
 
-  const remainingDue = remainingDueOf(detail);
+  const balanceDue = balanceDueOf(detail);
+  const refundable = refundableOf(detail);
   const showLineCredits = !detail?.has_amount_credit;
-  const creditReady =
+  const creditAmountOk =
     creditMode === "full"
-      ? remainingDue > 0
-      : creditMode === "partial"
-        ? !paidAmountIssue(creditAmount, remainingDue, detail?.currency)
+      ? refundable > 0
+      : creditMode === "amount"
+        ? !amountIssue(creditAmount, refundable, detail?.currency)
         : creditMode === "lines"
-          ? showLineCredits && creditLineIds.length > 0
+          ? showLineCredits &&
+            creditLineIds.length > 0 &&
+            creditPreview() <= refundable + 0.009
           : false;
+  const creditReady = creditAmountOk && Boolean(creditReason.trim());
 
   const toggleCreditLine = (lineId) => {
     setCreditLineIds((prev) =>
@@ -395,6 +408,65 @@ const Billing = () => {
         ? prev.filter((id) => id !== lineId)
         : [...prev, lineId]
     );
+  };
+
+  const openPaymentDialog = () => {
+    setPayAmount(balanceDueOf(detail) ? String(balanceDueOf(detail)) : "");
+    setPayDate(todayIso());
+    setPayMethod("");
+    setPayRef("");
+    setError("");
+    setPayOpen(true);
+  };
+
+  const paymentReady =
+    !amountIssue(payAmount, balanceDue, detail?.currency) && Boolean(payDate);
+
+  const savePayment = async () => {
+    if (!detail?.invoice_id) return;
+    const issue = amountIssue(
+      payAmount,
+      balanceDue,
+      detail?.currency,
+      "the amount received"
+    );
+    if (issue) {
+      setError(issue);
+      return;
+    }
+    setError("");
+    setLoading(true);
+    try {
+      await api.post(`/billing/invoices/${encodedPage}/${detail.invoice_id}/payments`, {
+        amount: amountNumber(payAmount),
+        received_on: payDate,
+        method: payMethod.trim() || undefined,
+        reference: payRef.trim() || undefined,
+      });
+      setPayOpen(false);
+      await loadDetail(detail.invoice_id);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmRemovePayment = async () => {
+    if (!detail?.invoice_id || !removePayment) return;
+    setLoading(true);
+    try {
+      const res = await api.delete(
+        `/billing/invoices/${encodedPage}/${detail.invoice_id}/payments/${removePayment.payment_id}`
+      );
+      setDetail(res.data.invoice);
+      setRemovePayment(null);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message);
+      setRemovePayment(null);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const removeLine = async (lineId) => {
@@ -461,7 +533,7 @@ const Billing = () => {
 
   if (invoiceIdParam && detail) {
     const tariffOptions = tariffLines.map((line) => ({
-      label: `${line.line_type}: ${line.description || "Service"} — ${money(
+      label: `${line.line_type}: ${line.description || "Service"} â ${money(
         line.rate,
         detail.currency
       )}`,
@@ -506,18 +578,24 @@ const Billing = () => {
               ) : null}
               {isIssued ? (
                 <>
-                  {remainingDue > 0 ? (
+                  {balanceDue > 0 ? (
+                    <Button label="Record payment" onClick={openPaymentDialog} />
+                  ) : null}
+                  {refundable > 0 ? (
                     <Button
-                      label="Credit note"
+                      label="Credit note (refund)"
                       className="p-button-outlined p-button-warning"
                       onClick={openCreditDialog}
                     />
                   ) : null}
-                  <Button
-                    label="Void"
-                    severity="danger"
-                    onClick={() => setVoidOpen(true)}
-                  />
+                  {!(Number(detail.received_total) > 0) &&
+                  !(detail.credit_notes || []).length ? (
+                    <Button
+                      label="Void"
+                      severity="danger"
+                      onClick={() => setVoidOpen(true)}
+                    />
+                  ) : null}
                 </>
               ) : null}
               {detail.status !== "Credit note" ? (
@@ -550,13 +628,13 @@ const Billing = () => {
               <Col sm={6} md={4}>
                 <div className="text-muted">Client</div>
                 <div className="fw-semibold">
-                  {detail.client?.name || detail.bill_to?.name || "—"}
+                  {detail.client?.name || detail.bill_to?.name || "â"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
                 <div className="text-muted">Airport</div>
                 <div className="fw-semibold">
-                  {detail.airport?.iata || detail.bill_from?.iata || "—"}
+                  {detail.airport?.iata || detail.bill_from?.iata || "â"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
@@ -565,29 +643,42 @@ const Billing = () => {
                   {money(detail.grand_total, detail.currency)}
                 </div>
               </Col>
-              {(detail.credit_notes || []).length ? (
+              {isIssued ? (
                 <>
+                  <Col sm={6} md={4}>
+                    <div className="text-muted">Payment status</div>
+                    <div className="fw-semibold">
+                      {detail.payment_status || "Unpaid"}
+                    </div>
+                  </Col>
                   <Col sm={6} md={4}>
                     <div className="text-muted">Received</div>
                     <div className="fw-semibold">
-                      {money(
-                        detail.credited_total != null
-                          ? detail.credited_total
-                          : (detail.credit_notes || []).reduce(
-                              (sum, note) =>
-                                sum + Math.abs(Number(note.grand_total || 0)),
-                              0
-                            ),
-                        detail.currency
-                      )}
+                      {money(detail.received_total || 0, detail.currency)}
                     </div>
                   </Col>
                   <Col sm={6} md={4}>
                     <div className="text-muted">Balance due</div>
                     <div className="fw-semibold">
-                      {money(remainingDue, detail.currency)}
+                      {money(balanceDue, detail.currency)}
                     </div>
                   </Col>
+                  {(detail.credit_notes || []).length ? (
+                    <>
+                      <Col sm={6} md={4}>
+                        <div className="text-muted">Refunded (credit notes)</div>
+                        <div className="fw-semibold">
+                          {money(detail.credited_total || 0, detail.currency)}
+                        </div>
+                      </Col>
+                      <Col sm={6} md={4}>
+                        <div className="text-muted">Net received</div>
+                        <div className="fw-semibold">
+                          {money(detail.net_received || 0, detail.currency)}
+                        </div>
+                      </Col>
+                    </>
+                  ) : null}
                 </>
               ) : null}
             </Row>
@@ -637,14 +728,14 @@ const Billing = () => {
                   {(detail.lines || []).map((line) => (
                     <tr key={line.invoice_line_id}>
                       <td className="col-num">
-                        {line.fhr_id ? `#${line.fhr_id}` : "—"}
+                        {line.fhr_id ? `#${line.fhr_id}` : "â"}
                       </td>
                       <td>{line.description}</td>
                       <td className="col-code">{line.line_type}</td>
                       <td className="col-money text-end">{line.qty}</td>
                       <td className="col-money text-end">
                         {lineNeedsPrice(line)
-                          ? "—"
+                          ? "â"
                           : money(line.unit_rate, detail.currency)}
                       </td>
                       <td className="col-money text-end">
@@ -693,34 +784,44 @@ const Billing = () => {
         {isIssued ? (
           <div className="pricing-section-card">
             <div className="pricing-section-card__head">
-              <h6>Credit notes ({(detail.credit_notes || []).length})</h6>
+              <h6>Payments received ({(detail.payments || []).length})</h6>
             </div>
             <div className="pricing-section-card__body">
               <div className="table-responsive">
                 <Table striped hover className="align-middle mb-0 pricing-data-table">
                   <thead>
                     <tr>
-                      <th>No.</th>
                       <th>Received on</th>
+                      <th>Method / reference</th>
                       <th className="col-money text-end">Amount</th>
+                      <th className="col-actions" />
                     </tr>
                   </thead>
                   <tbody>
-                    {(detail.credit_notes || []).map((note) => (
-                      <tr key={note.invoice_id}>
-                        <td className="col-code">{note.invoice_no}</td>
-                        <td>{receivedDate(note.issued_at)}</td>
+                    {(detail.payments || []).map((payment) => (
+                      <tr key={payment.payment_id}>
+                        <td>{receivedDate(payment.received_on)}</td>
+                        <td>
+                          {[payment.method, payment.reference]
+                            .filter(Boolean)
+                            .join(" · ") || "—"}
+                        </td>
                         <td className="col-money text-end">
-                          {money(
-                            Math.abs(Number(note.grand_total || 0)),
-                            detail.currency
-                          )}
+                          {money(payment.amount, detail.currency)}
+                        </td>
+                        <td className="col-actions text-end">
+                          <Button
+                            icon="pi pi-trash"
+                            className="p-button-text p-button-danger p-button-sm"
+                            onClick={() => setRemovePayment(payment)}
+                            aria-label="Remove payment"
+                          />
                         </td>
                       </tr>
                     ))}
-                    {!(detail.credit_notes || []).length ? (
+                    {!(detail.payments || []).length ? (
                       <tr>
-                        <td colSpan={3} className="text-center text-muted py-4">
+                        <td colSpan={4} className="text-center text-muted py-4">
                           No payments recorded against this invoice.
                         </td>
                       </tr>
@@ -732,8 +833,181 @@ const Billing = () => {
           </div>
         ) : null}
 
+        {isIssued ? (
+          <div className="pricing-section-card">
+            <div className="pricing-section-card__head">
+              <h6>Credit notes / refunds ({(detail.credit_notes || []).length})</h6>
+            </div>
+            <div className="pricing-section-card__body">
+              <div className="table-responsive">
+                <Table striped hover className="align-middle mb-0 pricing-data-table">
+                  <thead>
+                    <tr>
+                      <th>No.</th>
+                      <th>Issued on</th>
+                      <th>Reason</th>
+                      <th className="col-money text-end">Refund</th>
+                      <th className="col-actions" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(detail.credit_notes || []).map((note) => (
+                      <tr key={note.invoice_id}>
+                        <td className="col-code">{note.invoice_no}</td>
+                        <td>{receivedDate(note.issued_at)}</td>
+                        <td>{note.credit_reason || "—"}</td>
+                        <td className="col-money text-end">
+                          {money(
+                            Math.abs(Number(note.grand_total || 0)),
+                            detail.currency
+                          )}
+                        </td>
+                        <td className="col-actions text-end">
+                          <Button
+                            label="PDF"
+                            icon="pi pi-file-pdf"
+                            className="p-button-sm p-button-outlined"
+                            onClick={() => downloadCreditNotePdf(detail, note)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                    {!(detail.credit_notes || []).length ? (
+                      <tr>
+                        <td colSpan={5} className="text-center text-muted py-4">
+                          No credit notes issued against this invoice.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </Table>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <Dialog
-          header="Create credit note"
+          header="Record payment"
+          visible={payOpen}
+          style={{ width: "32rem" }}
+          modal
+          closable={!loading}
+          onHide={() => {
+            if (!loading) setPayOpen(false);
+          }}
+          footer={
+            <div className="d-flex justify-content-end gap-2">
+              <Button
+                label="Cancel"
+                className="p-button-text"
+                disabled={loading}
+                onClick={() => setPayOpen(false)}
+              />
+              <Button
+                label="Record payment"
+                loading={loading}
+                disabled={!paymentReady}
+                onClick={savePayment}
+              />
+            </div>
+          }
+        >
+          <p className="mb-3">
+            Money received from the client for <strong>{detail.invoice_no}</strong>.
+            Balance due is {money(balanceDue, detail.currency)}.
+          </p>
+          <Form.Group className="mb-3">
+            <Form.Label>Amount received</Form.Label>
+            <Form.Control
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
+              value={payAmount}
+              isInvalid={Boolean(
+                payAmount && amountIssue(payAmount, balanceDue, detail.currency)
+              )}
+              onChange={(e) => {
+                const next = e.target.value.replace(/,/g, "");
+                if (next === "" || AMOUNT_RE.test(next)) {
+                  setPayAmount(next);
+                  setError("");
+                }
+              }}
+            />
+            <Form.Control.Feedback type="invalid">
+              {amountIssue(payAmount, balanceDue, detail.currency)}
+            </Form.Control.Feedback>
+          </Form.Group>
+          <Form.Group className="mb-3">
+            <Form.Label>Received on</Form.Label>
+            <Form.Control
+              type="date"
+              value={payDate}
+              max={todayIso()}
+              onChange={(e) => setPayDate(e.target.value)}
+            />
+          </Form.Group>
+          <Row className="g-2">
+            <Col sm={5}>
+              <Form.Label>Method (optional)</Form.Label>
+              <Form.Control
+                type="text"
+                placeholder="e.g. NEFT"
+                maxLength={32}
+                value={payMethod}
+                onChange={(e) => setPayMethod(e.target.value)}
+              />
+            </Col>
+            <Col sm={7}>
+              <Form.Label>Reference (optional)</Form.Label>
+              <Form.Control
+                type="text"
+                placeholder="UTR / cheque no."
+                maxLength={128}
+                value={payRef}
+                onChange={(e) => setPayRef(e.target.value)}
+              />
+            </Col>
+          </Row>
+          {error ? <div className="alert alert-danger mt-3 mb-0 py-2">{error}</div> : null}
+        </Dialog>
+
+        <Dialog
+          header="Remove payment"
+          visible={Boolean(removePayment)}
+          style={{ width: "28rem" }}
+          modal
+          closable={!loading}
+          onHide={() => {
+            if (!loading) setRemovePayment(null);
+          }}
+          footer={
+            <div className="d-flex justify-content-end gap-2">
+              <Button
+                label="Cancel"
+                className="p-button-text"
+                disabled={loading}
+                onClick={() => setRemovePayment(null)}
+              />
+              <Button
+                label="Remove"
+                severity="danger"
+                loading={loading}
+                onClick={confirmRemovePayment}
+              />
+            </div>
+          }
+        >
+          <p className="mb-0">
+            Remove the payment of{" "}
+            <strong>{money(removePayment?.amount, detail.currency)}</strong>{" "}
+            received on {receivedDate(removePayment?.received_on)}? Use this only
+            to fix a mistake.
+          </p>
+        </Dialog>
+
+        <Dialog
+          header="Credit note (refund)"
           visible={creditOpen}
           style={{ width: "36rem" }}
           className="credit-note-dialog"
@@ -751,7 +1025,7 @@ const Billing = () => {
                 onClick={() => setCreditOpen(false)}
               />
               <Button
-                label="Create credit note"
+                label="Issue credit note"
                 severity="warning"
                 loading={loading}
                 disabled={!creditReady}
@@ -761,33 +1035,34 @@ const Billing = () => {
           }
         >
           <p className="mb-2">
-            How much of <strong>{detail.invoice_no}</strong> was paid? The
-            Issued invoice stays as-is; this credit note covers only what you
-            choose.
-            {remainingDue + 0.009 < Number(detail.grand_total || 0) ? (
-              <>
-                {" "}
-                Balance due is {money(remainingDue, detail.currency)}.
-              </>
-            ) : null}
+            Refund money the client already paid on{" "}
+            <strong>{detail.invoice_no}</strong>. The invoice stays as issued; the
+            credit note is a separate document with its own PDF.
+          </p>
+          <p className="mb-3 small text-muted">
+            Received {money(detail.received_total || 0, detail.currency)}
+            {Number(detail.credited_total) > 0
+              ? `, already refunded ${money(detail.credited_total, detail.currency)}`
+              : ""}
+            . You can refund up to {money(refundable, detail.currency)}.
           </p>
           <Form.Check
             type="radio"
             name="credit-mode"
             id="credit-mode-full"
             className="mb-2"
-            label={`Remaining payment · ${money(remainingDue, detail.currency)}`}
+            label={`Full refund · ${money(refundable, detail.currency)}`}
             checked={creditMode === "full"}
             onChange={() => setCreditMode("full")}
           />
           <Form.Check
             type="radio"
             name="credit-mode"
-            id="credit-mode-partial"
+            id="credit-mode-amount"
             className={showLineCredits ? "mb-2" : "mb-3"}
-            label="Partial payment · enter the amount received"
-            checked={creditMode === "partial"}
-            onChange={() => setCreditMode("partial")}
+            label="Partial refund · enter the amount"
+            checked={creditMode === "amount"}
+            onChange={() => setCreditMode("amount")}
           />
           {showLineCredits ? (
             <Form.Check
@@ -795,43 +1070,35 @@ const Billing = () => {
               name="credit-mode"
               id="credit-mode-lines"
               className="mb-3"
-              label="Specific line items · only the services that were paid"
+              label="Specific line items · refund only these services"
               checked={creditMode === "lines"}
               onChange={() => setCreditMode("lines")}
             />
           ) : null}
 
-          {creditMode === "partial" ? (
+          {creditMode === "amount" ? (
             <Form.Group className="mb-3">
-              <Form.Label>Amount paid</Form.Label>
+              <Form.Label>Refund amount</Form.Label>
               <Form.Control
                 type="text"
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="e.g. 1500 or 1500.50"
+                placeholder="e.g. 10000 or 1500.50"
                 value={creditAmount}
                 isInvalid={Boolean(
                   creditAmount &&
-                    paidAmountIssue(
-                      creditAmount,
-                      remainingDue,
-                      detail.currency
-                    )
+                    amountIssue(creditAmount, refundable, detail.currency)
                 )}
                 onChange={(e) => {
                   const next = e.target.value.replace(/,/g, "");
-                  if (next === "" || PAID_AMOUNT_RE.test(next)) {
+                  if (next === "" || AMOUNT_RE.test(next)) {
                     setCreditAmount(next);
                     setError("");
                   }
                 }}
               />
               <Form.Control.Feedback type="invalid">
-                {paidAmountIssue(
-                  creditAmount,
-                  remainingDue,
-                  detail.currency
-                )}
+                {amountIssue(creditAmount, refundable, detail.currency)}
               </Form.Control.Feedback>
             </Form.Group>
           ) : null}
@@ -875,18 +1142,33 @@ const Billing = () => {
                   </p>
                 ) : null}
               </div>
-              {(detail.lines || []).length > 5 ? (
-                <p className="text-muted small mb-2">
-                  {(detail.lines || []).length} lines — scroll the list to see
-                  all. Select all still includes hidden ones.
+              {creditPreview() > refundable + 0.009 ? (
+                <p className="text-danger small mb-2">
+                  The selected lines come to more than the{" "}
+                  {money(refundable, detail.currency)} that can be refunded.
                 </p>
               ) : null}
             </>
           ) : null}
 
+          <Form.Group className="mb-3">
+            <Form.Label>Reason</Form.Label>
+            <Form.Control
+              as="textarea"
+              rows={2}
+              maxLength={512}
+              placeholder="e.g. Service cancelled, overcharged, duplicate payment"
+              value={creditReason}
+              onChange={(e) => {
+                setCreditReason(e.target.value);
+                setError("");
+              }}
+            />
+          </Form.Group>
+
           {creditMode ? (
             <p className="mb-2 fw-semibold">
-              This payment {money(creditPreview(), detail.currency)}
+              Refund {money(creditPreview(), detail.currency)}
             </p>
           ) : null}
           {error ? <div className="alert alert-danger mb-0 py-2">{error}</div> : null}
@@ -923,7 +1205,8 @@ const Billing = () => {
             available for a replacement draft invoice.
           </p>
           <p className="mb-0 text-muted small">
-            Prefer a credit note if you only need to reverse charges.
+            Once a payment is recorded, use a credit note to refund the client
+            instead of voiding.
           </p>
         </Dialog>
 
@@ -1091,9 +1374,9 @@ const Billing = () => {
                     </td>
                     <td className="col-num">#{row.fhr_id}</td>
                     <td>{row.client?.name || row.client_id}</td>
-                    <td className="col-code">{row.airport?.iata || "—"}</td>
-                    <td>{row.aircraft?.type_name || "—"}</td>
-                    <td className="col-code">{row.rating_date || "—"}</td>
+                    <td className="col-code">{row.airport?.iata || "â"}</td>
+                    <td>{row.aircraft?.type_name || "â"}</td>
+                    <td className="col-code">{row.rating_date || "â"}</td>
                     <td className="col-money text-end">
                       {money(row.total, row.currency)}
                     </td>
@@ -1163,10 +1446,10 @@ const Billing = () => {
                 {visibleDocs.map((row) => (
                   <tr key={row.invoice_id}>
                     <td className="col-code">{row.invoice_no}</td>
-                    <td>{row.client?.name || row.bill_to?.name || "—"}</td>
+                    <td>{row.client?.name || row.bill_to?.name || "â"}</td>
                     {listTab === "credits" ? (
                       <td className="col-code">
-                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "—"}
+                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "â"}
                       </td>
                     ) : (
                       <td className="col-status">

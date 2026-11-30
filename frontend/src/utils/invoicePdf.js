@@ -200,10 +200,16 @@ function drawPurpleFooterAtBottom(doc, biz, pageWidth, pageHeight) {
   return barH;
 }
 
+const sumBy = (rows, pick) =>
+  (rows || []).reduce((sum, row) => sum + Math.abs(Number(pick(row)) || 0), 0);
+
 /**
- * Tax Invoice PDF — header/footer match FHR download (purple band + logo + bank footer).
+ * Tax Invoice or Credit Note PDF — header/footer match FHR download
+ * (purple band + logo + bank footer). Pass `note` to draw a credit note
+ * (a refund) against `invoice`; omit it for the invoice itself.
  */
-export function downloadInvoicePdf(invoice) {
+function buildPdf(invoice, note = null) {
+  const isCredit = Boolean(note);
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
@@ -216,19 +222,31 @@ export function downloadInvoicePdf(invoice) {
   const header = pickHeader(invoice);
   const footerH = measureFooterHeight(doc, biz, pageWidth);
   const contentBottom = pageHeight - footerH - 8;
-  const isVoided = invoice.status === "Voided";
-  const docTitle = "TAX INVOICE";
-  const payments = Array.isArray(invoice.credit_notes)
+  const isVoided = !isCredit && invoice.status === "Voided";
+  const docTitle = isCredit ? "CREDIT NOTE" : "TAX INVOICE";
+  const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
+  const creditNotes = Array.isArray(invoice.credit_notes)
     ? invoice.credit_notes
     : [];
-  const receivedTotal = payments.reduce(
-    (sum, note) => sum + Math.abs(Number(note.grand_total || 0)),
-    0
+  const receivedTotal = sumBy(payments, (p) => p.amount);
+  const refundedTotal = sumBy(creditNotes, (n) => n.grand_total);
+  const balanceDue = Math.max(
+    0,
+    Number(invoice.grand_total || 0) - receivedTotal
   );
-  const balanceDue =
-    invoice.remaining_due != null
-      ? Number(invoice.remaining_due)
-      : Number(invoice.grand_total || 0) - receivedTotal;
+  const noteAmount = isCredit ? Math.abs(Number(note.grand_total || 0)) : 0;
+  const noteLines = isCredit
+    ? (note.lines || []).map((line) => ({
+        ...line,
+        unit_rate: Math.abs(Number(line.unit_rate || 0)),
+        amount: Math.abs(Number(line.amount || 0)),
+        tax: Math.abs(Number(line.tax || 0)),
+      }))
+    : [];
+  const docNo = isCredit ? note.invoice_no : invoice.invoice_no;
+  const docDate = isCredit
+    ? note.issued_at || note.created_at
+    : invoice.issued_at || invoice.period_from || invoice.createdAt;
 
   let y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
 
@@ -249,10 +267,10 @@ export function downloadInvoicePdf(invoice) {
   let leftY = y;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  const invKind = "Tax Invoice No.";
+  const invKind = isCredit ? "Credit Note No." : "Tax Invoice No.";
   const invLabel = biz.iata
-    ? `${invKind} : ${biz.iata}/${invoice.invoice_no || "—"}`
-    : `${invKind} : ${invoice.invoice_no || "—"}`;
+    ? `${invKind} : ${biz.iata}/${docNo || "—"}`
+    : `${invKind} : ${docNo || "—"}`;
   doc.text(invLabel, marginLeft, leftY);
   leftY += 3;
   drawRule(marginLeft, rightColX - colGap, leftY);
@@ -260,11 +278,7 @@ export function downloadInvoicePdf(invoice) {
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
-  doc.text(
-    `Date : ${formatDate(invoice.issued_at || invoice.period_from || invoice.createdAt)}`,
-    marginLeft,
-    leftY
-  );
+  doc.text(`Date : ${formatDate(docDate)}`, marginLeft, leftY);
   leftY += 3;
   drawRule(marginLeft, rightColX - colGap, leftY);
   leftY += 5;
@@ -388,12 +402,32 @@ export function downloadInvoicePdf(invoice) {
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  doc.text(
-    `Period: ${invoice.period_from || "—"} to ${invoice.period_to || "—"}`,
-    marginLeft,
-    y
-  );
-  y += 8;
+  if (isCredit) {
+    doc.setFont("helvetica", "bold");
+    doc.text(
+      `Refund against Tax Invoice No. ${invoice.invoice_no || "—"} dated ${formatDate(invoice.issued_at)}`,
+      marginLeft,
+      y
+    );
+    doc.setFont("helvetica", "normal");
+    y += 4.5;
+    if (note.credit_reason) {
+      const reasonLines = doc.splitTextToSize(
+        `Reason: ${note.credit_reason}`,
+        contentRight - marginLeft
+      );
+      doc.text(reasonLines, marginLeft, y);
+      y += reasonLines.length * 4;
+    }
+    y += 4;
+  } else {
+    doc.text(
+      `Period: ${invoice.period_from || "—"} to ${invoice.period_to || "—"}`,
+      marginLeft,
+      y
+    );
+    y += 8;
+  }
 
   // Line table — purple header like FHR section bars
   const colDesc = marginLeft;
@@ -421,7 +455,7 @@ export function downloadInvoicePdf(invoice) {
 
   drawTableHeader();
 
-  (invoice.lines || []).forEach((line, index) => {
+  (isCredit ? noteLines : invoice.lines || []).forEach((line, index) => {
     const desc = doc.splitTextToSize(String(line.description || "—"), 68);
     const rowH = Math.max(desc.length, 1) * 4.2;
     if (y + rowH > contentBottom) {
@@ -457,61 +491,136 @@ export function downloadInvoicePdf(invoice) {
     y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
   }
 
+  const ensureRoom = (need) => {
+    if (y + need > contentBottom) {
+      doc.addPage();
+      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
+    }
+  };
+
   doc.setFontSize(9);
-  rightText(doc, `Subtotal: ${money(invoice.subtotal, currency)}`, contentRight, y);
+  rightText(
+    doc,
+    `Subtotal: ${money(isCredit ? Math.abs(Number(note.subtotal || 0)) : invoice.subtotal, currency)}`,
+    contentRight,
+    y
+  );
   y += 5;
-  rightText(doc, `Tax: ${money(invoice.tax_total, currency)}`, contentRight, y);
+  rightText(
+    doc,
+    `Tax: ${money(isCredit ? Math.abs(Number(note.tax_total || 0)) : invoice.tax_total, currency)}`,
+    contentRight,
+    y
+  );
   y += 7;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   rightText(
     doc,
-    `Grand total: ${money(invoice.grand_total, currency)}`,
+    isCredit
+      ? `Credit note total (refund): ${money(noteAmount, currency)}`
+      : `Grand total: ${money(invoice.grand_total, currency)}`,
     contentRight,
     y
   );
 
-  if (payments.length) {
-    y += 10;
-    const needH = 16 + payments.length * 6;
-    if (y + needH > contentBottom) {
-      doc.addPage();
-      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
-    }
+  if (isCredit) {
+    // Where the original invoice stands once this refund is counted.
+    const refundedToDate = sumBy(
+      creditNotes.filter((n) => n.invoice_id <= note.invoice_id),
+      (n) => n.grand_total
+    );
+    y += 12;
+    ensureRoom(30);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(10);
-    doc.text("Payments received", marginLeft, y);
+    doc.text("Invoice summary", marginLeft, y);
     y += 6;
     doc.setFont("helvetica", "normal");
     doc.setFontSize(8);
-    payments.forEach((note) => {
-      if (y + 6 > contentBottom) {
-        doc.addPage();
-        y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
-      }
-      const amt = money(Math.abs(Number(note.grand_total || 0)), currency);
-      const when = formatDate(note.issued_at || note.created_at);
-      doc.text(String(note.invoice_no || "Payment"), marginLeft, y);
-      doc.text(`Received ${amt} on ${when}`, marginLeft + 42, y);
+    [
+      ["Original invoice total", money(invoice.grand_total, currency)],
+      ["Payments received", money(receivedTotal, currency)],
+      ["Refunded to date (incl. this credit note)", money(refundedToDate, currency)],
+      ["Net received after refunds", money(Math.max(0, receivedTotal - refundedToDate), currency)],
+    ].forEach(([label, value]) => {
+      doc.text(label, marginLeft, y);
+      rightText(doc, value, contentRight, y);
       y += 5;
     });
-    y += 3;
-    if (y + 12 > contentBottom) {
-      doc.addPage();
-      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
+  } else {
+    if (payments.length) {
+      y += 10;
+      ensureRoom(16 + payments.length * 6);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text("Payments received", marginLeft, y);
+      y += 6;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      payments.forEach((payment) => {
+        ensureRoom(6);
+        const detailBits = [payment.method, payment.reference].filter(Boolean);
+        doc.text(formatDate(payment.received_on), marginLeft, y);
+        doc.text(
+          detailBits.length ? detailBits.join(" - ") : "Payment",
+          marginLeft + 34,
+          y
+        );
+        rightText(doc, money(payment.amount, currency), contentRight, y);
+        y += 5;
+      });
     }
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(9);
-    rightText(doc, `Received: ${money(receivedTotal, currency)}`, contentRight, y);
-    y += 6;
-    rightText(
-      doc,
-      `Balance due: ${money(balanceDue, currency)}`,
-      contentRight,
-      y
-    );
-  }
 
+    if (creditNotes.length) {
+      y += 6;
+      ensureRoom(16 + creditNotes.length * 6);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.text("Credit notes (refunds)", marginLeft, y);
+      y += 6;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8);
+      creditNotes.forEach((cn) => {
+        ensureRoom(6);
+        doc.text(formatDate(cn.issued_at), marginLeft, y);
+        doc.text(String(cn.invoice_no || "Credit note"), marginLeft + 34, y);
+        rightText(
+          doc,
+          `- ${money(Math.abs(Number(cn.grand_total || 0)), currency)}`,
+          contentRight,
+          y
+        );
+        y += 5;
+      });
+    }
+
+    if (payments.length || creditNotes.length) {
+      y += 5;
+      ensureRoom(26);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      rightText(doc, `Received: ${money(receivedTotal, currency)}`, contentRight, y);
+      y += 6;
+      if (creditNotes.length) {
+        rightText(
+          doc,
+          `Refunded: ${money(refundedTotal, currency)}`,
+          contentRight,
+          y
+        );
+        y += 6;
+        rightText(
+          doc,
+          `Net received: ${money(Math.max(0, receivedTotal - refundedTotal), currency)}`,
+          contentRight,
+          y
+        );
+        y += 6;
+      }
+      rightText(doc, `Balance due: ${money(balanceDue, currency)}`, contentRight, y);
+    }
+  }
   // Pin purple bank footer to the bottom of every page (FHR-style page footer).
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i += 1) {
@@ -522,5 +631,14 @@ export function downloadInvoicePdf(invoice) {
     }
   }
 
-  doc.save(`${invoice.invoice_no || "invoice"}.pdf`);
+  doc.save(`${docNo || "invoice"}.pdf`);
+}
+
+export function downloadInvoicePdf(invoice) {
+  buildPdf(invoice);
+}
+
+/** Credit note = a refund against `invoice`; `note` comes from invoice.credit_notes. */
+export function downloadCreditNotePdf(invoice, note) {
+  buildPdf(invoice, note);
 }

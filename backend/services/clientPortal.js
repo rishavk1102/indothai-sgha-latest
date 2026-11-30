@@ -12,7 +12,7 @@ const SghaTariffLine = require('../NewModels/SghaTariffLine');
 const Invoice = require('../NewModels/Invoice');
 const InvoiceLine = require('../NewModels/InvoiceLine');
 const InvoiceFhr = require('../NewModels/InvoiceFhr');
-const { attachCreditNotes } = require('./invoiceService');
+const { attachSettlement } = require('./invoiceService');
 const FhrRating = require('../NewModels/FhrRating');
 const FhrChargeLine = require('../NewModels/FhrChargeLine');
 
@@ -292,7 +292,7 @@ async function getClientInvoice(clientRegistrationId, invoiceId) {
     ],
   });
   if (!invoice) return null;
-  return attachCreditNotes(invoice.toJSON());
+  return attachSettlement(invoice.toJSON());
 }
 
 module.exports = {

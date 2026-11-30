@@ -7,7 +7,7 @@ import api from "../../api/axios";
 import GifLoder from "../../interfaces/GifLoder";
 import { useAuth } from "../../context/AuthContext";
 import { CLIENT_ROUTES } from "../../utils/clientWorkspace";
-import { downloadInvoicePdf } from "../../utils/invoicePdf";
+import { downloadCreditNotePdf, downloadInvoicePdf } from "../../utils/invoicePdf";
 
 const money = (value, currency = "INR") => {
   const n = Number(value);
@@ -21,6 +21,17 @@ const money = (value, currency = "INR") => {
   } catch {
     return `${n.toFixed(2)}`;
   }
+};
+
+const shortDate = (value) => {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 };
 
 const ClientInvoices = () => {
@@ -146,35 +157,26 @@ const ClientInvoices = () => {
                 <div className="text-muted">Total</div>
                 <div>{money(detail.grand_total, detail.currency)}</div>
               </Col>
+              <Col md={4}>
+                <div className="text-muted">Received</div>
+                <div>{money(detail.received_total || 0, detail.currency)}</div>
+              </Col>
+              <Col md={4}>
+                <div className="text-muted">Balance due</div>
+                <div>
+                  {money(
+                    detail.balance_due != null
+                      ? detail.balance_due
+                      : Number(detail.grand_total || 0),
+                    detail.currency
+                  )}
+                </div>
+              </Col>
               {(detail.credit_notes || []).length ? (
-                <>
-                  <Col md={4}>
-                    <div className="text-muted">Received</div>
-                    <div>
-                      {money(
-                        detail.credited_total != null
-                          ? detail.credited_total
-                          : (detail.credit_notes || []).reduce(
-                              (sum, note) =>
-                                sum + Math.abs(Number(note.grand_total || 0)),
-                              0
-                            ),
-                        detail.currency
-                      )}
-                    </div>
-                  </Col>
-                  <Col md={4}>
-                    <div className="text-muted">Balance due</div>
-                    <div>
-                      {money(
-                        detail.remaining_due != null
-                          ? detail.remaining_due
-                          : Number(detail.grand_total || 0),
-                        detail.currency
-                      )}
-                    </div>
-                  </Col>
-                </>
+                <Col md={4}>
+                  <div className="text-muted">Refunded (credit notes)</div>
+                  <div>{money(detail.credited_total || 0, detail.currency)}</div>
+                </Col>
               ) : null}
             </Row>
           </Card.Body>
@@ -210,37 +212,68 @@ const ClientInvoices = () => {
             </tbody>
           </Table>
         </Card>
+        {(detail.payments || []).length ? (
+          <Card className="mt-3">
+            <Card.Header>Payments received ({detail.payments.length})</Card.Header>
+            <Table responsive hover className="mb-0">
+              <thead>
+                <tr>
+                  <th>Received on</th>
+                  <th>Method / reference</th>
+                  <th className="text-end">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.payments.map((payment) => (
+                  <tr key={payment.payment_id}>
+                    <td>{shortDate(payment.received_on)}</td>
+                    <td>
+                      {[payment.method, payment.reference]
+                        .filter(Boolean)
+                        .join(" · ") || "—"}
+                    </td>
+                    <td className="text-end">
+                      {money(payment.amount, detail.currency)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </Card>
+        ) : null}
         {(detail.credit_notes || []).length ? (
           <Card className="mt-3">
             <Card.Header>
-              Credit notes ({detail.credit_notes.length})
+              Credit notes / refunds ({detail.credit_notes.length})
             </Card.Header>
             <Table responsive hover className="mb-0">
               <thead>
                 <tr>
                   <th>No.</th>
-                  <th>Received on</th>
-                  <th className="text-end">Amount</th>
+                  <th>Issued on</th>
+                  <th>Reason</th>
+                  <th className="text-end">Refund</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
                 {detail.credit_notes.map((note) => (
                   <tr key={note.invoice_id}>
                     <td>{note.invoice_no}</td>
-                    <td>
-                      {note.issued_at
-                        ? new Date(note.issued_at).toLocaleDateString("en-GB", {
-                            day: "2-digit",
-                            month: "short",
-                            year: "numeric",
-                          })
-                        : "—"}
-                    </td>
+                    <td>{shortDate(note.issued_at)}</td>
+                    <td>{note.credit_reason || "—"}</td>
                     <td className="text-end">
                       {money(
                         Math.abs(Number(note.grand_total || 0)),
                         detail.currency
                       )}
+                    </td>
+                    <td className="text-end">
+                      <Button
+                        label="PDF"
+                        className="p-button-sm p-button-outlined"
+                        onClick={() => downloadCreditNotePdf(detail, note)}
+                      />
                     </td>
                   </tr>
                 ))}

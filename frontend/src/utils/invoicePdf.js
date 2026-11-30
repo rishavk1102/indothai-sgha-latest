@@ -151,7 +151,7 @@ function measureFooterHeight(doc, biz, pageWidth) {
 
 function drawDiagonalWatermark(doc, label, pageWidth, pageHeight) {
   doc.setFont("helvetica", "bold");
-  doc.setFontSize(92);
+  doc.setFontSize(String(label).length > 6 ? 64 : 92);
   let usedGState = false;
   try {
     if (typeof doc.GState === "function" && typeof doc.saveGraphicsState === "function") {
@@ -162,7 +162,7 @@ function drawDiagonalWatermark(doc, label, pageWidth, pageHeight) {
   } catch {
     usedGState = false;
   }
-  // Strong red so VOID reads on print even if GState opacity is ignored.
+  // Strong red so CANCELLED reads on print even if GState opacity is ignored.
   doc.setTextColor(usedGState ? 198 : 196, usedGState ? 28 : 32, usedGState ? 28 : 32);
   doc.text(String(label), pageWidth / 2, pageHeight / 2, {
     align: "center",
@@ -229,11 +229,6 @@ function buildPdf(invoice, note = null) {
     ? invoice.credit_notes
     : [];
   const receivedTotal = sumBy(payments, (p) => p.amount);
-  const refundedTotal = sumBy(creditNotes, (n) => n.grand_total);
-  const balanceDue = Math.max(
-    0,
-    Number(invoice.grand_total || 0) - receivedTotal
-  );
   const noteAmount = isCredit ? Math.abs(Number(note.grand_total || 0)) : 0;
   const noteLines = isCredit
     ? (note.lines || []).map((line) => ({
@@ -548,78 +543,6 @@ function buildPdf(invoice, note = null) {
       rightText(doc, value, contentRight, y);
       y += 5;
     });
-  } else {
-    if (payments.length) {
-      y += 10;
-      ensureRoom(16 + payments.length * 6);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.text("Payments received", marginLeft, y);
-      y += 6;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      payments.forEach((payment) => {
-        ensureRoom(6);
-        const detailBits = [payment.method, payment.reference].filter(Boolean);
-        doc.text(formatDate(payment.received_on), marginLeft, y);
-        doc.text(
-          detailBits.length ? detailBits.join(" - ") : "Payment",
-          marginLeft + 34,
-          y
-        );
-        rightText(doc, money(payment.amount, currency), contentRight, y);
-        y += 5;
-      });
-    }
-
-    if (creditNotes.length) {
-      y += 6;
-      ensureRoom(16 + creditNotes.length * 6);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(10);
-      doc.text("Credit notes (refunds)", marginLeft, y);
-      y += 6;
-      doc.setFont("helvetica", "normal");
-      doc.setFontSize(8);
-      creditNotes.forEach((cn) => {
-        ensureRoom(6);
-        doc.text(formatDate(cn.issued_at), marginLeft, y);
-        doc.text(String(cn.invoice_no || "Credit note"), marginLeft + 34, y);
-        rightText(
-          doc,
-          `- ${money(Math.abs(Number(cn.grand_total || 0)), currency)}`,
-          contentRight,
-          y
-        );
-        y += 5;
-      });
-    }
-
-    if (payments.length || creditNotes.length) {
-      y += 5;
-      ensureRoom(26);
-      doc.setFont("helvetica", "bold");
-      doc.setFontSize(9);
-      rightText(doc, `Received: ${money(receivedTotal, currency)}`, contentRight, y);
-      y += 6;
-      if (creditNotes.length) {
-        rightText(
-          doc,
-          `Refunded: ${money(refundedTotal, currency)}`,
-          contentRight,
-          y
-        );
-        y += 6;
-        rightText(
-          doc,
-          `Net received: ${money(Math.max(0, receivedTotal - refundedTotal), currency)}`,
-          contentRight,
-          y
-        );
-        y += 6;
-      }
-      rightText(doc, `Balance due: ${money(balanceDue, currency)}`, contentRight, y);
-    }
   }
   // Pin purple bank footer to the bottom of every page (FHR-style page footer).
   const pageCount = doc.getNumberOfPages();
@@ -627,7 +550,7 @@ function buildPdf(invoice, note = null) {
     doc.setPage(i);
     drawPurpleFooterAtBottom(doc, biz, pageWidth, pageHeight);
     if (isVoided) {
-      drawDiagonalWatermark(doc, "VOID", pageWidth, pageHeight);
+      drawDiagonalWatermark(doc, "CANCELLED", pageWidth, pageHeight);
     }
   }
 

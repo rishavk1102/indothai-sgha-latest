@@ -20,7 +20,7 @@ const encodedPage = encodeURIComponent(PAGE_NAME);
 
 const money = (value, currency = "INR") => {
   const n = Number(value);
-  if (!Number.isFinite(n)) return "â";
+  if (!Number.isFinite(n)) return "Ã¢ÂÂ";
   try {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -65,7 +65,7 @@ const refundableOf = (invoice) =>
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const receivedDate = (value) => {
-  if (!value) return "â";
+  if (!value) return "Ã¢ÂÂ";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString("en-GB", {
@@ -533,7 +533,7 @@ const Billing = () => {
 
   if (invoiceIdParam && detail) {
     const tariffOptions = tariffLines.map((line) => ({
-      label: `${line.line_type}: ${line.description || "Service"} â ${money(
+      label: `${line.line_type}: ${line.description || "Service"} Ã¢ÂÂ ${money(
         line.rate,
         detail.currency
       )}`,
@@ -628,13 +628,13 @@ const Billing = () => {
               <Col sm={6} md={4}>
                 <div className="text-muted">Client</div>
                 <div className="fw-semibold">
-                  {detail.client?.name || detail.bill_to?.name || "â"}
+                  {detail.client?.name || detail.bill_to?.name || "Ã¢ÂÂ"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
                 <div className="text-muted">Airport</div>
                 <div className="fw-semibold">
-                  {detail.airport?.iata || detail.bill_from?.iata || "â"}
+                  {detail.airport?.iata || detail.bill_from?.iata || "Ã¢ÂÂ"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
@@ -643,44 +643,6 @@ const Billing = () => {
                   {money(detail.grand_total, detail.currency)}
                 </div>
               </Col>
-              {isIssued ? (
-                <>
-                  <Col sm={6} md={4}>
-                    <div className="text-muted">Payment status</div>
-                    <div className="fw-semibold">
-                      {detail.payment_status || "Unpaid"}
-                    </div>
-                  </Col>
-                  <Col sm={6} md={4}>
-                    <div className="text-muted">Received</div>
-                    <div className="fw-semibold">
-                      {money(detail.received_total || 0, detail.currency)}
-                    </div>
-                  </Col>
-                  <Col sm={6} md={4}>
-                    <div className="text-muted">Balance due</div>
-                    <div className="fw-semibold">
-                      {money(balanceDue, detail.currency)}
-                    </div>
-                  </Col>
-                  {(detail.credit_notes || []).length ? (
-                    <>
-                      <Col sm={6} md={4}>
-                        <div className="text-muted">Refunded (credit notes)</div>
-                        <div className="fw-semibold">
-                          {money(detail.credited_total || 0, detail.currency)}
-                        </div>
-                      </Col>
-                      <Col sm={6} md={4}>
-                        <div className="text-muted">Net received</div>
-                        <div className="fw-semibold">
-                          {money(detail.net_received || 0, detail.currency)}
-                        </div>
-                      </Col>
-                    </>
-                  ) : null}
-                </>
-              ) : null}
             </Row>
           </Card.Body>
         </Card>
@@ -728,14 +690,14 @@ const Billing = () => {
                   {(detail.lines || []).map((line) => (
                     <tr key={line.invoice_line_id}>
                       <td className="col-num">
-                        {line.fhr_id ? `#${line.fhr_id}` : "â"}
+                        {line.fhr_id ? `#${line.fhr_id}` : "Ã¢ÂÂ"}
                       </td>
                       <td>{line.description}</td>
                       <td className="col-code">{line.line_type}</td>
                       <td className="col-money text-end">{line.qty}</td>
                       <td className="col-money text-end">
                         {lineNeedsPrice(line)
-                          ? "â"
+                          ? "Ã¢ÂÂ"
                           : money(line.unit_rate, detail.currency)}
                       </td>
                       <td className="col-money text-end">
@@ -804,7 +766,7 @@ const Billing = () => {
                         <td>
                           {[payment.method, payment.reference]
                             .filter(Boolean)
-                            .join(" · ") || "—"}
+                            .join(" Â· ") || "â"}
                         </td>
                         <td className="col-money text-end">
                           {money(payment.amount, detail.currency)}
@@ -855,7 +817,7 @@ const Billing = () => {
                       <tr key={note.invoice_id}>
                         <td className="col-code">{note.invoice_no}</td>
                         <td>{receivedDate(note.issued_at)}</td>
-                        <td>{note.credit_reason || "—"}</td>
+                        <td>{note.credit_reason || "â"}</td>
                         <td className="col-money text-end">
                           {money(
                             Math.abs(Number(note.grand_total || 0)),
@@ -1051,7 +1013,7 @@ const Billing = () => {
             name="credit-mode"
             id="credit-mode-full"
             className="mb-2"
-            label={`Full refund · ${money(refundable, detail.currency)}`}
+            label={`Full refund Â· ${money(refundable, detail.currency)}`}
             checked={creditMode === "full"}
             onChange={() => setCreditMode("full")}
           />
@@ -1060,7 +1022,7 @@ const Billing = () => {
             name="credit-mode"
             id="credit-mode-amount"
             className={showLineCredits ? "mb-2" : "mb-3"}
-            label="Partial refund · enter the amount"
+            label="Partial refund Â· enter the amount"
             checked={creditMode === "amount"}
             onChange={() => setCreditMode("amount")}
           />
@@ -1070,7 +1032,7 @@ const Billing = () => {
               name="credit-mode"
               id="credit-mode-lines"
               className="mb-3"
-              label="Specific line items · refund only these services"
+              label="Specific line items Â· refund only these services"
               checked={creditMode === "lines"}
               onChange={() => setCreditMode("lines")}
             />
@@ -1130,7 +1092,7 @@ const Billing = () => {
                     id={`credit-line-${line.invoice_line_id}`}
                     checked={creditLineIds.includes(line.invoice_line_id)}
                     onChange={() => toggleCreditLine(line.invoice_line_id)}
-                    label={`${line.description || "Line"} · ${money(
+                    label={`${line.description || "Line"} Â· ${money(
                       line.amount,
                       detail.currency
                     )}`}
@@ -1374,9 +1336,9 @@ const Billing = () => {
                     </td>
                     <td className="col-num">#{row.fhr_id}</td>
                     <td>{row.client?.name || row.client_id}</td>
-                    <td className="col-code">{row.airport?.iata || "â"}</td>
-                    <td>{row.aircraft?.type_name || "â"}</td>
-                    <td className="col-code">{row.rating_date || "â"}</td>
+                    <td className="col-code">{row.airport?.iata || "Ã¢ÂÂ"}</td>
+                    <td>{row.aircraft?.type_name || "Ã¢ÂÂ"}</td>
+                    <td className="col-code">{row.rating_date || "Ã¢ÂÂ"}</td>
                     <td className="col-money text-end">
                       {money(row.total, row.currency)}
                     </td>
@@ -1446,10 +1408,10 @@ const Billing = () => {
                 {visibleDocs.map((row) => (
                   <tr key={row.invoice_id}>
                     <td className="col-code">{row.invoice_no}</td>
-                    <td>{row.client?.name || row.bill_to?.name || "â"}</td>
+                    <td>{row.client?.name || row.bill_to?.name || "Ã¢ÂÂ"}</td>
                     {listTab === "credits" ? (
                       <td className="col-code">
-                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "â"}
+                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "Ã¢ÂÂ"}
                       </td>
                     ) : (
                       <td className="col-status">

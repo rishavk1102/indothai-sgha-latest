@@ -78,6 +78,7 @@ const Billing = () => {
   const [error, setError] = useState("");
   const [queue, setQueue] = useState([]);
   const [invoices, setInvoices] = useState([]);
+  const [listTab, setListTab] = useState("invoices");
   const [selected, setSelected] = useState({});
   const [detail, setDetail] = useState(null);
   const [tariffLines, setTariffLines] = useState([]);
@@ -185,6 +186,13 @@ const Billing = () => {
   const selectedIds = Object.keys(selected)
     .filter((id) => selected[id])
     .map(Number);
+
+  const invoiceRows = invoices.filter((row) => row.status !== "Credit note");
+  const creditNotes = invoices.filter((row) => row.status === "Credit note");
+  const invoiceNoById = new Map(
+    invoices.map((row) => [Number(row.invoice_id), row.invoice_no])
+  );
+  const visibleDocs = listTab === "credits" ? creditNotes : invoiceRows;
 
   const createInvoice = async () => {
     if (!selectedIds.length) return;
@@ -1011,39 +1019,72 @@ const Billing = () => {
 
       <div className="pricing-section-card">
         <div className="pricing-section-card__head">
-          <h6>Invoices</h6>
+          <div className="billing-list-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={listTab === "invoices"}
+              className={listTab === "invoices" ? "is-active" : undefined}
+              onClick={() => setListTab("invoices")}
+            >
+              Invoices
+              <span className="billing-list-tabs__count">{invoiceRows.length}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={listTab === "credits"}
+              className={listTab === "credits" ? "is-active" : undefined}
+              onClick={() => setListTab("credits")}
+            >
+              Credit notes
+              <span className="billing-list-tabs__count">{creditNotes.length}</span>
+            </button>
+          </div>
         </div>
         <div className="pricing-section-card__body">
           <div className="table-responsive">
             <Table
               striped
               hover
-              className="align-middle mb-0 pricing-data-table pricing-data-table--invoices"
+              className={`align-middle mb-0 pricing-data-table pricing-data-table--invoices${
+                listTab === "credits" ? " pricing-data-table--credits" : ""
+              }`}
             >
               <thead>
                 <tr>
                   <th>No.</th>
                   <th>Client</th>
-                  <th className="col-status">Status</th>
+                  {listTab === "credits" ? (
+                    <th>Invoice</th>
+                  ) : (
+                    <th className="col-status">Status</th>
+                  )}
                   <th className="col-money text-end">Total</th>
                   <th className="col-actions" />
                 </tr>
               </thead>
               <tbody>
-                {invoices.map((row) => (
+                {visibleDocs.map((row) => (
                   <tr key={row.invoice_id}>
                     <td className="col-code">{row.invoice_no}</td>
                     <td>{row.client?.name || row.bill_to?.name || "—"}</td>
-                    <td className="col-status">
-                      <Badge
-                        bg={statusBadge(row.status)}
-                        className={
-                          row.status === "Voided" ? "text-white" : undefined
-                        }
-                      >
-                        {row.status}
-                      </Badge>
-                    </td>
+                    {listTab === "credits" ? (
+                      <td className="col-code">
+                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "—"}
+                      </td>
+                    ) : (
+                      <td className="col-status">
+                        <Badge
+                          bg={statusBadge(row.status)}
+                          className={
+                            row.status === "Voided" ? "text-white" : undefined
+                          }
+                        >
+                          {row.status}
+                        </Badge>
+                      </td>
+                    )}
                     <td className="col-money text-end">
                       {money(row.grand_total, row.currency)}
                     </td>
@@ -1060,10 +1101,12 @@ const Billing = () => {
                     </td>
                   </tr>
                 ))}
-                {!invoices.length && (
+                {!visibleDocs.length && (
                   <tr>
                     <td colSpan={5} className="text-center text-muted py-4">
-                      No invoices yet.
+                      {listTab === "credits"
+                        ? "No credit notes yet."
+                        : "No invoices yet."}
                     </td>
                   </tr>
                 )}

@@ -35,8 +35,16 @@ api.interceptors.response.use(
       "/AuthRoutes/refresh-token"
     );
 
+    const deniedMessage = String(error.response?.data?.message || "");
+    const isPermissionDenied =
+      deniedMessage.includes("Access denied") ||
+      deniedMessage.includes("permission required") ||
+      deniedMessage.includes("Page \"") ||
+      deniedMessage.includes("Missing role_id");
+
     if (
       error.response?.status === 403 &&
+      !isPermissionDenied &&
       !originalRequest._retry &&
       !isRefreshRequest
     ) {

@@ -1,19 +1,17 @@
-// Seed SGHA Tariffs page + Admin permissions.
+// Seed SGHA Tariffs page + SuperAdmin/Admin permissions.
 // Page `name` must match PAGE_PERMISSION_NAMES.sghaTariffs ("SGHA Tariffs").
 // Run: node seed_sgha_tariff_pages.js
 
 const sequelize = require('./config/database');
 const MenuGroup = require('./Models/MenuGroup');
 const Page = require('./Models/Page');
-const Permission = require('./Models/Permission');
-const Role = require('./Models/Role');
+const { grantFullAccessToStaffRoles } = require('./seed_grant_role_pages');
 
 const TARIFF_PAGE = {
   name: 'SGHA Tariffs',
   path: '/dashboard/sgha_tariffs',
   icon_url: 'FiDollarSign',
   order_index: 25,
-  // Hidden on live menu; this branch shows via employeeWorkspace always: true.
   show_in_menu: false,
   description: 'Frozen tariffs from completed SGHAs',
 };
@@ -74,35 +72,7 @@ async function seed() {
       console.log(`updated page ${TARIFF_PAGE.name} show_in_menu=${TARIFF_PAGE.show_in_menu}`);
     }
 
-    const adminRole =
-      (await Role.findOne({ where: { Role_name: 'Admin' }, transaction })) ||
-      (await Role.findOne({ where: { role_name: 'Admin' }, transaction })) ||
-      (await Role.findOne({ transaction }));
-
-    if (!adminRole) {
-      throw new Error('No role found to grant tariff permissions');
-    }
-
-    const roleId = adminRole.Role_id || adminRole.role_id;
-    const [perm, created] = await Permission.findOrCreate({
-      where: { role_id: roleId, page_id: page.page_id },
-      defaults: {
-        role_id: roleId,
-        page_id: page.page_id,
-        can_view: true,
-        can_add: true,
-        can_edit: true,
-        can_delete: true,
-      },
-      transaction,
-    });
-    if (!created) {
-      await perm.update(
-        { can_view: true, can_add: true, can_edit: true, can_delete: true },
-        { transaction }
-      );
-    }
-    console.log(`permission role=${roleId} page=${page.page_id}`);
+    await grantFullAccessToStaffRoles(page.page_id, transaction);
 
     await transaction.commit();
     console.log('SGHA Tariffs page/permissions seeded');

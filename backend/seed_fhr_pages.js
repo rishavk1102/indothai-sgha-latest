@@ -1,14 +1,11 @@
-// Seed FHR menu group, pages, and full Admin permissions.
+// Seed FHR menu group, pages, and full SuperAdmin/Admin permissions.
 // Page `name` values match the FHR UI PAGE_NAME strings (e.g. "FHR Draft").
-// show_in_menu stays 0 so live deploy does not show FHR in the sidebar.
-// This branch can still show them via employeeWorkspace always: true.
 // Run: node seed_fhr_pages.js
 
 const sequelize = require('./config/database');
 const MenuGroup = require('./Models/MenuGroup');
 const Page = require('./Models/Page');
-const Permission = require('./Models/Permission');
-const Role = require('./Models/Role');
+const { grantFullAccessToStaffRoles } = require('./seed_grant_role_pages');
 
 const FHR_PAGES = [
   { name: 'FHR List', path: '/dashboard/upcoming_flights', icon_url: 'FiList', order_index: 5, show_in_menu: false },
@@ -75,37 +72,7 @@ async function seed() {
       pageIds.push(row.page_id);
     }
 
-    const adminRole =
-      (await Role.findOne({ where: { Role_name: 'Admin' }, transaction })) ||
-      (await Role.findOne({ where: { role_name: 'Admin' }, transaction })) ||
-      (await Role.findOne({ transaction }));
-
-    if (!adminRole) {
-      throw new Error('No role found to grant FHR permissions');
-    }
-
-    const roleId = adminRole.Role_id || adminRole.role_id;
-    for (const pageId of pageIds) {
-      const [perm, created] = await Permission.findOrCreate({
-        where: { role_id: roleId, page_id: pageId },
-        defaults: {
-          role_id: roleId,
-          page_id: pageId,
-          can_view: true,
-          can_add: true,
-          can_edit: true,
-          can_delete: true,
-        },
-        transaction,
-      });
-      if (!created) {
-        await perm.update(
-          { can_view: true, can_add: true, can_edit: true, can_delete: true },
-          { transaction }
-        );
-      }
-      console.log(`permission role=${roleId} page=${pageId}`);
-    }
+    await grantFullAccessToStaffRoles(pageIds, transaction);
 
     await transaction.commit();
     console.log('FHR pages/permissions seeded');

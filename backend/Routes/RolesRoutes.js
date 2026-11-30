@@ -259,10 +259,10 @@ router.get('/fetch_pages_by_role/:role_id', authenticateToken, async (req, res) 
             return res.status(404).json({ message: 'Role not found' });
         }
 
+        const isSuperAdmin =
+            String(role.role_name || '').toLowerCase() === 'superadmin';
+
         const pagesWithPermissions = await Page.findAll({
-            where: {
-                show_in_menu: true,
-            },
             include: [
                 {
                     model: Permission,
@@ -270,7 +270,7 @@ router.get('/fetch_pages_by_role/:role_id', authenticateToken, async (req, res) 
                         role_id: role_id,
                         can_view: true
                     },
-                    required: true, // Ensures only pages with matching permissions are returned
+                    required: !isSuperAdmin,
                     attributes: []
                 },
                 {

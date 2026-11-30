@@ -12,6 +12,7 @@ const SghaTariffLine = require('../NewModels/SghaTariffLine');
 const Invoice = require('../NewModels/Invoice');
 const InvoiceLine = require('../NewModels/InvoiceLine');
 const InvoiceFhr = require('../NewModels/InvoiceFhr');
+const { attachCreditNotes } = require('./invoiceService');
 const FhrRating = require('../NewModels/FhrRating');
 const FhrChargeLine = require('../NewModels/FhrChargeLine');
 
@@ -256,7 +257,7 @@ async function getClientInvoice(clientRegistrationId, invoiceId) {
   const ids = clients.map((c) => c.client_id);
   if (!ids.length) return null;
 
-  return Invoice.findOne({
+  const invoice = await Invoice.findOne({
     where: {
       invoice_id: Number(invoiceId),
       client_id: { [Op.in]: ids },
@@ -290,6 +291,8 @@ async function getClientInvoice(clientRegistrationId, invoiceId) {
       },
     ],
   });
+  if (!invoice) return null;
+  return attachCreditNotes(invoice.toJSON());
 }
 
 module.exports = {

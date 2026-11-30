@@ -52,8 +52,23 @@ function creditAbsTotal(plan) {
   );
 }
 
+function creditedTotal(creditNotes) {
+  return toMoney(
+    (creditNotes || []).reduce(
+      (sum, inv) => sum + Math.abs(Number(inv.grand_total || 0)),
+      0
+    )
+  );
+}
+
+function remainingAfterCredits(grandTotal, creditNotes) {
+  return toMoney(Math.max(0, toMoney(grandTotal) - creditedTotal(creditNotes)));
+}
+
 module.exports = {
   resolveCreditNotePlan,
   creditAbsTotal,
+  creditedTotal,
+  remainingAfterCredits,
   toMoney,
 };

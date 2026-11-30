@@ -52,6 +52,34 @@ const paidAmountIssue = (raw, max, currency) => {
   return "";
 };
 
+const remainingDueOf = (invoice) => {
+  if (
+    invoice?.remaining_due != null &&
+    Number.isFinite(Number(invoice.remaining_due))
+  ) {
+    return Math.max(0, Number(invoice.remaining_due));
+  }
+  const notes = Array.isArray(invoice?.credit_notes)
+    ? invoice.credit_notes
+    : [];
+  const credited = notes.reduce(
+    (sum, note) => sum + Math.abs(Number(note.grand_total || 0)),
+    0
+  );
+  return Math.max(0, (Number(invoice?.grand_total) || 0) - credited);
+};
+
+const receivedDate = (value) => {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
 const lineNeedsPrice = (line) =>
   String(line?.line_type || "") === "Additional" &&
   !(Number(line?.unit_rate) > 0);
@@ -154,6 +182,15 @@ const Billing = () => {
     loadDetail(invoiceIdParam);
     return undefined;
   }, [invoiceIdParam]);
+
+  useEffect(() => {
+    if (detail?.status === "Credit note" && detail.credits_invoice_id) {
+      navigate(
+        `${EMPLOYEE_ROUTES.billing}/${detail.credits_invoice_id}`,
+        { replace: true }
+      );
+    }
+  }, [detail?.status, detail?.credits_invoice_id, navigate]);
 
   useEffect(() => {
     if (!detail?.invoice_id || detail.status !== "Draft") {
@@ -281,10 +318,11 @@ const Billing = () => {
 
   const createCreditNote = async () => {
     if (!detail?.invoice_id || !creditMode) return;
+    const remainingDue = remainingDueOf(detail);
     if (creditMode === "partial") {
       const issue = paidAmountIssue(
         creditAmount,
-        Number(detail?.grand_total) || 0,
+        remainingDue,
         detail?.currency
       );
       if (issue) {
@@ -308,9 +346,10 @@ const Billing = () => {
         }
       );
       setCreditOpen(false);
-      navigate(`${EMPLOYEE_ROUTES.billing}/${res.data.invoice.invoice_id}`);
+      setDetail(res.data?.invoice || detail);
     } catch (err) {
       setError(err.response?.data?.message || err.message);
+    } finally {
       setLoading(false);
     }
   };
@@ -324,7 +363,7 @@ const Billing = () => {
   };
 
   const creditPreview = () => {
-    if (creditMode === "full") return Number(detail?.grand_total) || 0;
+    if (creditMode === "full") return remainingDueOf(detail);
     if (creditMode === "partial") return paidAmountNumber(creditAmount) || 0;
     if (creditMode === "lines") {
       return (detail?.lines || [])
@@ -338,17 +377,15 @@ const Billing = () => {
     return 0;
   };
 
+  const remainingDue = remainingDueOf(detail);
+  const showLineCredits = !detail?.has_amount_credit;
   const creditReady =
     creditMode === "full"
-      ? Boolean(detail?.lines?.length)
+      ? remainingDue > 0
       : creditMode === "partial"
-        ? !paidAmountIssue(
-            creditAmount,
-            Number(detail?.grand_total) || 0,
-            detail?.currency
-          )
+        ? !paidAmountIssue(creditAmount, remainingDue, detail?.currency)
         : creditMode === "lines"
-          ? creditLineIds.length > 0
+          ? showLineCredits && creditLineIds.length > 0
           : false;
 
   const toggleCreditLine = (lineId) => {
@@ -468,11 +505,13 @@ const Billing = () => {
               ) : null}
               {isIssued ? (
                 <>
-                  <Button
-                    label="Credit note"
-                    className="p-button-outlined p-button-warning"
-                    onClick={openCreditDialog}
-                  />
+                  {remainingDue > 0 ? (
+                    <Button
+                      label="Credit note"
+                      className="p-button-outlined p-button-warning"
+                      onClick={openCreditDialog}
+                    />
+                  ) : null}
                   <Button
                     label="Void"
                     severity="danger"
@@ -480,21 +519,23 @@ const Billing = () => {
                   />
                 </>
               ) : null}
-              <Button
-                label="Download PDF"
-                icon="pi pi-file-pdf"
-                className="p-button-outlined"
-                onClick={async () => {
-                  try {
-                    const res = await api.get(
-                      `/billing/invoices/${encodedPage}/${detail.invoice_id}`
-                    );
-                    downloadInvoicePdf(res.data?.invoice || detail);
-                  } catch {
-                    downloadInvoicePdf(detail);
-                  }
-                }}
-              />
+              {detail.status !== "Credit note" ? (
+                <Button
+                  label="Download PDF"
+                  icon="pi pi-file-pdf"
+                  className="p-button-outlined"
+                  onClick={async () => {
+                    try {
+                      const res = await api.get(
+                        `/billing/invoices/${encodedPage}/${detail.invoice_id}`
+                      );
+                      downloadInvoicePdf(res.data?.invoice || detail);
+                    } catch {
+                      downloadInvoicePdf(detail);
+                    }
+                  }}
+                />
+              ) : null}
             </>
           }
         />
@@ -523,21 +564,30 @@ const Billing = () => {
                   {money(detail.grand_total, detail.currency)}
                 </div>
               </Col>
-              {detail.credits_invoice_id ? (
-                <Col sm={12}>
-                  <div className="text-muted small">
-                    Credits invoice #{detail.credits_invoice_id}
-                    <Button
-                      label="Open original"
-                      className="p-button-text p-button-sm ms-2 p-0"
-                      onClick={() =>
-                        navigate(
-                          `${EMPLOYEE_ROUTES.billing}/${detail.credits_invoice_id}`
-                        )
-                      }
-                    />
-                  </div>
-                </Col>
+              {(detail.credit_notes || []).length ? (
+                <>
+                  <Col sm={6} md={4}>
+                    <div className="text-muted">Received</div>
+                    <div className="fw-semibold">
+                      {money(
+                        detail.credited_total != null
+                          ? detail.credited_total
+                          : (detail.credit_notes || []).reduce(
+                              (sum, note) =>
+                                sum + Math.abs(Number(note.grand_total || 0)),
+                              0
+                            ),
+                        detail.currency
+                      )}
+                    </div>
+                  </Col>
+                  <Col sm={6} md={4}>
+                    <div className="text-muted">Balance due</div>
+                    <div className="fw-semibold">
+                      {money(remainingDue, detail.currency)}
+                    </div>
+                  </Col>
+                </>
               ) : null}
             </Row>
           </Card.Body>
@@ -639,6 +689,48 @@ const Billing = () => {
           </div>
         </div>
 
+        {isIssued ? (
+          <div className="pricing-section-card">
+            <div className="pricing-section-card__head">
+              <h6>Credit notes ({(detail.credit_notes || []).length})</h6>
+            </div>
+            <div className="pricing-section-card__body">
+              <div className="table-responsive">
+                <Table striped hover className="align-middle mb-0 pricing-data-table">
+                  <thead>
+                    <tr>
+                      <th>No.</th>
+                      <th>Received on</th>
+                      <th className="col-money text-end">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(detail.credit_notes || []).map((note) => (
+                      <tr key={note.invoice_id}>
+                        <td className="col-code">{note.invoice_no}</td>
+                        <td>{receivedDate(note.issued_at)}</td>
+                        <td className="col-money text-end">
+                          {money(
+                            Math.abs(Number(note.grand_total || 0)),
+                            detail.currency
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                    {!(detail.credit_notes || []).length ? (
+                      <tr>
+                        <td colSpan={3} className="text-center text-muted py-4">
+                          No payments recorded against this invoice.
+                        </td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </Table>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
         <Dialog
           header="Create credit note"
           visible={creditOpen}
@@ -671,16 +763,19 @@ const Billing = () => {
             How much of <strong>{detail.invoice_no}</strong> was paid? The
             Issued invoice stays as-is; this credit note covers only what you
             choose.
+            {remainingDue + 0.009 < Number(detail.grand_total || 0) ? (
+              <>
+                {" "}
+                Balance due is {money(remainingDue, detail.currency)}.
+              </>
+            ) : null}
           </p>
           <Form.Check
             type="radio"
             name="credit-mode"
             id="credit-mode-full"
             className="mb-2"
-            label={`Full payment · ${money(
-              detail.grand_total,
-              detail.currency
-            )}`}
+            label={`Full payment · ${money(remainingDue, detail.currency)}`}
             checked={creditMode === "full"}
             onChange={() => setCreditMode("full")}
           />
@@ -688,20 +783,22 @@ const Billing = () => {
             type="radio"
             name="credit-mode"
             id="credit-mode-partial"
-            className="mb-2"
+            className={showLineCredits ? "mb-2" : "mb-3"}
             label="Partial payment · enter the amount received"
             checked={creditMode === "partial"}
             onChange={() => setCreditMode("partial")}
           />
-          <Form.Check
-            type="radio"
-            name="credit-mode"
-            id="credit-mode-lines"
-            className="mb-3"
-            label="Specific line items · only the services that were paid"
-            checked={creditMode === "lines"}
-            onChange={() => setCreditMode("lines")}
-          />
+          {showLineCredits ? (
+            <Form.Check
+              type="radio"
+              name="credit-mode"
+              id="credit-mode-lines"
+              className="mb-3"
+              label="Specific line items · only the services that were paid"
+              checked={creditMode === "lines"}
+              onChange={() => setCreditMode("lines")}
+            />
+          ) : null}
 
           {creditMode === "partial" ? (
             <Form.Group className="mb-3">
@@ -716,7 +813,7 @@ const Billing = () => {
                   creditAmount &&
                     paidAmountIssue(
                       creditAmount,
-                      Number(detail.grand_total) || 0,
+                      remainingDue,
                       detail.currency
                     )
                 )}
@@ -731,14 +828,14 @@ const Billing = () => {
               <Form.Control.Feedback type="invalid">
                 {paidAmountIssue(
                   creditAmount,
-                  Number(detail.grand_total) || 0,
+                  remainingDue,
                   detail.currency
                 )}
               </Form.Control.Feedback>
             </Form.Group>
           ) : null}
 
-          {creditMode === "lines" ? (
+          {showLineCredits && creditMode === "lines" ? (
             <>
               <div className="d-flex gap-2 mb-2">
                 <Button
@@ -1094,7 +1191,11 @@ const Billing = () => {
                         className="p-button-sm p-button-outlined"
                         onClick={() =>
                           navigate(
-                            `${EMPLOYEE_ROUTES.billing}/${row.invoice_id}`
+                            `${EMPLOYEE_ROUTES.billing}/${
+                              listTab === "credits" && row.credits_invoice_id
+                                ? row.credits_invoice_id
+                                : row.invoice_id
+                            }`
                           )
                         }
                       />

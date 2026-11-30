@@ -216,11 +216,19 @@ export function downloadInvoicePdf(invoice) {
   const header = pickHeader(invoice);
   const footerH = measureFooterHeight(doc, biz, pageWidth);
   const contentBottom = pageHeight - footerH - 8;
-  const isCredit =
-    invoice.status === "Credit note" ||
-    String(invoice.invoice_no || "").startsWith("CN-");
   const isVoided = invoice.status === "Voided";
-  const docTitle = isCredit ? "CREDIT NOTE" : "TAX INVOICE";
+  const docTitle = "TAX INVOICE";
+  const payments = Array.isArray(invoice.credit_notes)
+    ? invoice.credit_notes
+    : [];
+  const receivedTotal = payments.reduce(
+    (sum, note) => sum + Math.abs(Number(note.grand_total || 0)),
+    0
+  );
+  const balanceDue =
+    invoice.remaining_due != null
+      ? Number(invoice.remaining_due)
+      : Number(invoice.grand_total || 0) - receivedTotal;
 
   let y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
 
@@ -241,7 +249,7 @@ export function downloadInvoicePdf(invoice) {
   let leftY = y;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(9);
-  const invKind = isCredit ? "Credit Note No." : "Tax Invoice No.";
+  const invKind = "Tax Invoice No.";
   const invLabel = biz.iata
     ? `${invKind} : ${biz.iata}/${invoice.invoice_no || "—"}`
     : `${invKind} : ${invoice.invoice_no || "—"}`;
@@ -462,6 +470,47 @@ export function downloadInvoicePdf(invoice) {
     contentRight,
     y
   );
+
+  if (payments.length) {
+    y += 10;
+    const needH = 16 + payments.length * 6;
+    if (y + needH > contentBottom) {
+      doc.addPage();
+      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("Payments received", marginLeft, y);
+    y += 6;
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8);
+    payments.forEach((note) => {
+      if (y + 6 > contentBottom) {
+        doc.addPage();
+        y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
+      }
+      const amt = money(Math.abs(Number(note.grand_total || 0)), currency);
+      const when = formatDate(note.issued_at || note.created_at);
+      doc.text(String(note.invoice_no || "Payment"), marginLeft, y);
+      doc.text(`Received ${amt} on ${when}`, marginLeft + 42, y);
+      y += 5;
+    });
+    y += 3;
+    if (y + 12 > contentBottom) {
+      doc.addPage();
+      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
+    }
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9);
+    rightText(doc, `Received: ${money(receivedTotal, currency)}`, contentRight, y);
+    y += 6;
+    rightText(
+      doc,
+      `Balance due: ${money(balanceDue, currency)}`,
+      contentRight,
+      y
+    );
+  }
 
   // Pin purple bank footer to the bottom of every page (FHR-style page footer).
   const pageCount = doc.getNumberOfPages();

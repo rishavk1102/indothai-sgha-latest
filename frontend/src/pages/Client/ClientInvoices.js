@@ -146,6 +146,36 @@ const ClientInvoices = () => {
                 <div className="text-muted">Total</div>
                 <div>{money(detail.grand_total, detail.currency)}</div>
               </Col>
+              {(detail.credit_notes || []).length ? (
+                <>
+                  <Col md={4}>
+                    <div className="text-muted">Received</div>
+                    <div>
+                      {money(
+                        detail.credited_total != null
+                          ? detail.credited_total
+                          : (detail.credit_notes || []).reduce(
+                              (sum, note) =>
+                                sum + Math.abs(Number(note.grand_total || 0)),
+                              0
+                            ),
+                        detail.currency
+                      )}
+                    </div>
+                  </Col>
+                  <Col md={4}>
+                    <div className="text-muted">Balance due</div>
+                    <div>
+                      {money(
+                        detail.remaining_due != null
+                          ? detail.remaining_due
+                          : Number(detail.grand_total || 0),
+                        detail.currency
+                      )}
+                    </div>
+                  </Col>
+                </>
+              ) : null}
             </Row>
           </Card.Body>
         </Card>
@@ -180,6 +210,44 @@ const ClientInvoices = () => {
             </tbody>
           </Table>
         </Card>
+        {(detail.credit_notes || []).length ? (
+          <Card className="mt-3">
+            <Card.Header>
+              Credit notes ({detail.credit_notes.length})
+            </Card.Header>
+            <Table responsive hover className="mb-0">
+              <thead>
+                <tr>
+                  <th>No.</th>
+                  <th>Received on</th>
+                  <th className="text-end">Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.credit_notes.map((note) => (
+                  <tr key={note.invoice_id}>
+                    <td>{note.invoice_no}</td>
+                    <td>
+                      {note.issued_at
+                        ? new Date(note.issued_at).toLocaleDateString("en-GB", {
+                            day: "2-digit",
+                            month: "short",
+                            year: "numeric",
+                          })
+                        : "—"}
+                    </td>
+                    <td className="text-end">
+                      {money(
+                        Math.abs(Number(note.grand_total || 0)),
+                        detail.currency
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </Card>
+        ) : null}
       </div>
     );
   }

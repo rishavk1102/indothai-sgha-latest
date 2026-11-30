@@ -17,6 +17,8 @@ const InvoiceFhr = require('../NewModels/InvoiceFhr');
 const {
   resolveCreditNotePlan,
   creditAbsTotal,
+  creditedTotal,
+  remainingAfterCredits,
 } = require('./creditNotePlan');
 
 /** Header fields shown under the logo on Tax Invoice / FHR PDFs. */
@@ -513,21 +515,22 @@ async function createCreditNote(invoiceId, options = {}) {
       throw new Error('Source invoice has no lines');
     }
 
-    const plan = resolveCreditNotePlan(source.lines, options);
-    const thisCredit = creditAbsTotal(plan);
-
     const prior = await Invoice.findAll({
       where: { credits_invoice_id: source.invoice_id, status: 'Credit note' },
       attributes: ['grand_total'],
       transaction,
     });
-    const alreadyCredited = toMoney(
-      prior.reduce((sum, inv) => sum + Math.abs(Number(inv.grand_total || 0)), 0)
-    );
-    const remaining = toMoney(Number(source.grand_total || 0) - alreadyCredited);
+    const remaining = remainingAfterCredits(source.grand_total, prior);
     if (!(remaining > 0)) {
       throw new Error('This invoice is already fully credited');
     }
+
+    const mode = String(options.mode || 'full').toLowerCase();
+    const plan =
+      mode === 'full'
+        ? { type: 'amount', amount: remaining }
+        : resolveCreditNotePlan(source.lines, options);
+    const thisCredit = creditAbsTotal(plan);
     if (thisCredit > remaining + 0.009) {
       throw new Error(
         `Credit cannot exceed the remaining ${remaining.toFixed(2)}`
@@ -575,7 +578,7 @@ async function createCreditNote(invoiceId, options = {}) {
               invoice_id: credit.invoice_id,
               fhr_id: source.lines[0]?.fhr_id || null,
               charge_line_id: null,
-              description: `Partial payment on ${source.invoice_no}`,
+              description: `Payment received on ${source.invoice_no}`,
               line_type: 'credit',
               qty: 1,
               unit: 'Each',
@@ -601,12 +604,8 @@ async function createCreditNote(invoiceId, options = {}) {
     if (creditLines.length) {
       await InvoiceLine.bulkCreate(creditLines, { transaction });
     }
-
-    return Invoice.findByPk(credit.invoice_id, {
-      include: invoiceInclude,
-      transaction,
-    });
   });
+  return getInvoice(id);
 }
 
 async function requireDraftInvoice(invoiceId, transaction) {
@@ -840,6 +839,57 @@ async function getInvoice(invoiceId) {
     };
   }
 
+  return attachCreditNotes(plain);
+}
+
+async function attachCreditNotes(plain) {
+  if (!plain?.invoice_id) return plain;
+  if (plain.status === 'Credit note') {
+    plain.credit_notes = [];
+    plain.credited_total = 0;
+    plain.remaining_due = 0;
+    return plain;
+  }
+
+  const notes = await Invoice.findAll({
+    where: {
+      credits_invoice_id: plain.invoice_id,
+      status: 'Credit note',
+    },
+    attributes: [
+      'invoice_id',
+      'invoice_no',
+      'grand_total',
+      'issued_at',
+      'currency',
+    ],
+    include: [
+      {
+        model: InvoiceLine,
+        as: 'lines',
+        attributes: ['line_type'],
+        separate: true,
+      },
+    ],
+    order: [
+      ['issued_at', 'ASC'],
+      ['invoice_id', 'ASC'],
+    ],
+  });
+  plain.credit_notes = notes.map((row) => {
+    const note = row.toJSON();
+    const isAmount = (note.lines || []).some(
+      (line) => String(line.line_type || '') === 'credit'
+    );
+    delete note.lines;
+    return { ...note, is_amount: isAmount };
+  });
+  plain.credited_total = creditedTotal(plain.credit_notes);
+  plain.remaining_due = remainingAfterCredits(
+    plain.grand_total,
+    plain.credit_notes
+  );
+  plain.has_amount_credit = plain.credit_notes.some((note) => note.is_amount);
   return plain;
 }
 
@@ -868,4 +918,5 @@ module.exports = {
   addInvoiceLineFromTariff,
   getInvoice,
   listInvoices,
+  attachCreditNotes,
 };

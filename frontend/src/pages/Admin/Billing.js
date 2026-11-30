@@ -20,7 +20,7 @@ const encodedPage = encodeURIComponent(PAGE_NAME);
 
 const money = (value, currency = "INR") => {
   const n = Number(value);
-  if (!Number.isFinite(n)) return "Ã¢ÂÂ";
+  if (!Number.isFinite(n)) return "ÃÂ¢ÃÂÃÂ";
   try {
     return new Intl.NumberFormat("en-IN", {
       style: "currency",
@@ -52,20 +52,12 @@ const amountIssue = (raw, max, currency, label = "an amount") => {
   return "";
 };
 
-const balanceDueOf = (invoice) => {
-  if (invoice?.balance_due != null && Number.isFinite(Number(invoice.balance_due))) {
-    return Math.max(0, Number(invoice.balance_due));
-  }
-  return Math.max(0, Number(invoice?.grand_total) || 0);
-};
-
-/** Paid so far minus refunds already given: the most a credit note can refund. */
+/** Invoice total minus credit notes already issued. */
 const refundableOf = (invoice) =>
   Math.max(0, Number(invoice?.refundable) || 0);
 
-const todayIso = () => new Date().toISOString().slice(0, 10);
-const receivedDate = (value) => {
-  if (!value) return "Ã¢ÂÂ";
+const shortDate = (value) => {
+  if (!value) return "—";
   const d = new Date(value);
   if (Number.isNaN(d.getTime())) return String(value);
   return d.toLocaleDateString("en-GB", {
@@ -117,12 +109,6 @@ const Billing = () => {
   const [creditAmount, setCreditAmount] = useState("");
   const [creditLineIds, setCreditLineIds] = useState([]);
   const [creditReason, setCreditReason] = useState("");
-  const [payOpen, setPayOpen] = useState(false);
-  const [payAmount, setPayAmount] = useState("");
-  const [payDate, setPayDate] = useState(todayIso());
-  const [payMethod, setPayMethod] = useState("");
-  const [payRef, setPayRef] = useState("");
-  const [removePayment, setRemovePayment] = useState(null);
 
   const relatedLinks = [
     { label: "SGHA Tariffs", to: EMPLOYEE_ROUTES.sghaTariffs },
@@ -326,7 +312,7 @@ const Billing = () => {
         creditAmount,
         refundable,
         detail?.currency,
-        "the amount to refund"
+        "the credit amount"
       );
       if (issue) {
         setError(issue);
@@ -334,7 +320,7 @@ const Billing = () => {
       }
     }
     if (creditMode === "lines" && !creditLineIds.length) {
-      setError("Select at least one line to refund.");
+      setError("Select at least one line to credit.");
       return;
     }
     if (!creditReason.trim()) {
@@ -387,7 +373,6 @@ const Billing = () => {
     return 0;
   };
 
-  const balanceDue = balanceDueOf(detail);
   const refundable = refundableOf(detail);
   const showLineCredits = !detail?.has_amount_credit;
   const creditAmountOk =
@@ -408,65 +393,6 @@ const Billing = () => {
         ? prev.filter((id) => id !== lineId)
         : [...prev, lineId]
     );
-  };
-
-  const openPaymentDialog = () => {
-    setPayAmount(balanceDueOf(detail) ? String(balanceDueOf(detail)) : "");
-    setPayDate(todayIso());
-    setPayMethod("");
-    setPayRef("");
-    setError("");
-    setPayOpen(true);
-  };
-
-  const paymentReady =
-    !amountIssue(payAmount, balanceDue, detail?.currency) && Boolean(payDate);
-
-  const savePayment = async () => {
-    if (!detail?.invoice_id) return;
-    const issue = amountIssue(
-      payAmount,
-      balanceDue,
-      detail?.currency,
-      "the amount received"
-    );
-    if (issue) {
-      setError(issue);
-      return;
-    }
-    setError("");
-    setLoading(true);
-    try {
-      await api.post(`/billing/invoices/${encodedPage}/${detail.invoice_id}/payments`, {
-        amount: amountNumber(payAmount),
-        received_on: payDate,
-        method: payMethod.trim() || undefined,
-        reference: payRef.trim() || undefined,
-      });
-      setPayOpen(false);
-      await loadDetail(detail.invoice_id);
-    } catch (err) {
-      setError(err.response?.data?.message || err.message);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const confirmRemovePayment = async () => {
-    if (!detail?.invoice_id || !removePayment) return;
-    setLoading(true);
-    try {
-      const res = await api.delete(
-        `/billing/invoices/${encodedPage}/${detail.invoice_id}/payments/${removePayment.payment_id}`
-      );
-      setDetail(res.data.invoice);
-      setRemovePayment(null);
-    } catch (err) {
-      setError(err.response?.data?.message || err.message);
-      setRemovePayment(null);
-    } finally {
-      setLoading(false);
-    }
   };
 
   const removeLine = async (lineId) => {
@@ -533,7 +459,7 @@ const Billing = () => {
 
   if (invoiceIdParam && detail) {
     const tariffOptions = tariffLines.map((line) => ({
-      label: `${line.line_type}: ${line.description || "Service"} Ã¢ÂÂ ${money(
+      label: `${line.line_type}: ${line.description || "Service"} ÃÂ¢ÃÂÃÂ ${money(
         line.rate,
         detail.currency
       )}`,
@@ -549,19 +475,20 @@ const Billing = () => {
           backTo={EMPLOYEE_ROUTES.billing}
           backLabel="Billing"
           items={[{ label: detail.invoice_no }]}
+          badge={
+            <Badge
+              bg={statusBadge(detail.status)}
+              className={detail.status === "Voided" ? "text-white" : undefined}
+            >
+              {detail.status}
+            </Badge>
+          }
           extra={
             <>
-              <Badge
-                bg={statusBadge(detail.status)}
-                className={`align-self-center${
-                  detail.status === "Voided" ? " text-white" : ""
-                }`}
-              >
-                {detail.status}
-              </Badge>
               {isDraft ? (
                 <Button
                   label="Approve for review"
+                  className="p-button-sm"
                   onClick={approve}
                   disabled={unpricedAdhoc.length > 0}
                 />
@@ -570,28 +497,31 @@ const Billing = () => {
                 <>
                   <Button
                     label="Return to draft"
-                    className="p-button-outlined"
+                    className="p-button-sm"
+                    severity="secondary"
                     onClick={returnToDraft}
                   />
-                  <Button label="Issue invoice" onClick={issue} />
+                  <Button
+                    label="Issue invoice"
+                    className="p-button-sm"
+                    onClick={issue}
+                  />
                 </>
               ) : null}
               {isIssued ? (
                 <>
-                  {balanceDue > 0 ? (
-                    <Button label="Record payment" onClick={openPaymentDialog} />
-                  ) : null}
                   {refundable > 0 ? (
                     <Button
-                      label="Credit note (refund)"
-                      className="p-button-outlined p-button-warning"
+                      label="Credit note"
+                      className="p-button-sm"
+                      severity="warning"
                       onClick={openCreditDialog}
                     />
                   ) : null}
-                  {!(Number(detail.received_total) > 0) &&
-                  !(detail.credit_notes || []).length ? (
+                  {!(detail.credit_notes || []).length ? (
                     <Button
                       label="Void"
+                      className="p-button-sm"
                       severity="danger"
                       onClick={() => setVoidOpen(true)}
                     />
@@ -602,7 +532,7 @@ const Billing = () => {
                 <Button
                   label="Download PDF"
                   icon="pi pi-file-pdf"
-                  className="p-button-outlined"
+                  className="p-button-sm"
                   onClick={async () => {
                     try {
                       const res = await api.get(
@@ -628,13 +558,13 @@ const Billing = () => {
               <Col sm={6} md={4}>
                 <div className="text-muted">Client</div>
                 <div className="fw-semibold">
-                  {detail.client?.name || detail.bill_to?.name || "Ã¢ÂÂ"}
+                  {detail.client?.name || detail.bill_to?.name || "ÃÂ¢ÃÂÃÂ"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
                 <div className="text-muted">Airport</div>
                 <div className="fw-semibold">
-                  {detail.airport?.iata || detail.bill_from?.iata || "Ã¢ÂÂ"}
+                  {detail.airport?.iata || detail.bill_from?.iata || "ÃÂ¢ÃÂÃÂ"}
                 </div>
               </Col>
               <Col sm={6} md={4}>
@@ -690,14 +620,14 @@ const Billing = () => {
                   {(detail.lines || []).map((line) => (
                     <tr key={line.invoice_line_id}>
                       <td className="col-num">
-                        {line.fhr_id ? `#${line.fhr_id}` : "Ã¢ÂÂ"}
+                        {line.fhr_id ? `#${line.fhr_id}` : "ÃÂ¢ÃÂÃÂ"}
                       </td>
                       <td>{line.description}</td>
                       <td className="col-code">{line.line_type}</td>
                       <td className="col-money text-end">{line.qty}</td>
                       <td className="col-money text-end">
                         {lineNeedsPrice(line)
-                          ? "Ã¢ÂÂ"
+                          ? "ÃÂ¢ÃÂÃÂ"
                           : money(line.unit_rate, detail.currency)}
                       </td>
                       <td className="col-money text-end">
@@ -746,59 +676,7 @@ const Billing = () => {
         {isIssued ? (
           <div className="pricing-section-card">
             <div className="pricing-section-card__head">
-              <h6>Payments received ({(detail.payments || []).length})</h6>
-            </div>
-            <div className="pricing-section-card__body">
-              <div className="table-responsive">
-                <Table striped hover className="align-middle mb-0 pricing-data-table">
-                  <thead>
-                    <tr>
-                      <th>Received on</th>
-                      <th>Method / reference</th>
-                      <th className="col-money text-end">Amount</th>
-                      <th className="col-actions" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(detail.payments || []).map((payment) => (
-                      <tr key={payment.payment_id}>
-                        <td>{receivedDate(payment.received_on)}</td>
-                        <td>
-                          {[payment.method, payment.reference]
-                            .filter(Boolean)
-                            .join(" Â· ") || "â"}
-                        </td>
-                        <td className="col-money text-end">
-                          {money(payment.amount, detail.currency)}
-                        </td>
-                        <td className="col-actions text-end">
-                          <Button
-                            icon="pi pi-trash"
-                            className="p-button-text p-button-danger p-button-sm"
-                            onClick={() => setRemovePayment(payment)}
-                            aria-label="Remove payment"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                    {!(detail.payments || []).length ? (
-                      <tr>
-                        <td colSpan={4} className="text-center text-muted py-4">
-                          No payments recorded against this invoice.
-                        </td>
-                      </tr>
-                    ) : null}
-                  </tbody>
-                </Table>
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {isIssued ? (
-          <div className="pricing-section-card">
-            <div className="pricing-section-card__head">
-              <h6>Credit notes / refunds ({(detail.credit_notes || []).length})</h6>
+              <h6>Credit notes ({(detail.credit_notes || []).length})</h6>
             </div>
             <div className="pricing-section-card__body">
               <div className="table-responsive">
@@ -808,7 +686,7 @@ const Billing = () => {
                       <th>No.</th>
                       <th>Issued on</th>
                       <th>Reason</th>
-                      <th className="col-money text-end">Refund</th>
+                      <th className="col-money text-end">Amount</th>
                       <th className="col-actions" />
                     </tr>
                   </thead>
@@ -816,8 +694,8 @@ const Billing = () => {
                     {(detail.credit_notes || []).map((note) => (
                       <tr key={note.invoice_id}>
                         <td className="col-code">{note.invoice_no}</td>
-                        <td>{receivedDate(note.issued_at)}</td>
-                        <td>{note.credit_reason || "â"}</td>
+                        <td>{shortDate(note.issued_at)}</td>
+                        <td>{note.credit_reason || "—"}</td>
                         <td className="col-money text-end">
                           {money(
                             Math.abs(Number(note.grand_total || 0)),
@@ -849,127 +727,7 @@ const Billing = () => {
         ) : null}
 
         <Dialog
-          header="Record payment"
-          visible={payOpen}
-          style={{ width: "32rem" }}
-          modal
-          closable={!loading}
-          onHide={() => {
-            if (!loading) setPayOpen(false);
-          }}
-          footer={
-            <div className="d-flex justify-content-end gap-2">
-              <Button
-                label="Cancel"
-                className="p-button-text"
-                disabled={loading}
-                onClick={() => setPayOpen(false)}
-              />
-              <Button
-                label="Record payment"
-                loading={loading}
-                disabled={!paymentReady}
-                onClick={savePayment}
-              />
-            </div>
-          }
-        >
-          <p className="mb-3">
-            Money received from the client for <strong>{detail.invoice_no}</strong>.
-            Balance due is {money(balanceDue, detail.currency)}.
-          </p>
-          <Form.Group className="mb-3">
-            <Form.Label>Amount received</Form.Label>
-            <Form.Control
-              type="text"
-              inputMode="decimal"
-              autoComplete="off"
-              value={payAmount}
-              isInvalid={Boolean(
-                payAmount && amountIssue(payAmount, balanceDue, detail.currency)
-              )}
-              onChange={(e) => {
-                const next = e.target.value.replace(/,/g, "");
-                if (next === "" || AMOUNT_RE.test(next)) {
-                  setPayAmount(next);
-                  setError("");
-                }
-              }}
-            />
-            <Form.Control.Feedback type="invalid">
-              {amountIssue(payAmount, balanceDue, detail.currency)}
-            </Form.Control.Feedback>
-          </Form.Group>
-          <Form.Group className="mb-3">
-            <Form.Label>Received on</Form.Label>
-            <Form.Control
-              type="date"
-              value={payDate}
-              max={todayIso()}
-              onChange={(e) => setPayDate(e.target.value)}
-            />
-          </Form.Group>
-          <Row className="g-2">
-            <Col sm={5}>
-              <Form.Label>Method (optional)</Form.Label>
-              <Form.Control
-                type="text"
-                placeholder="e.g. NEFT"
-                maxLength={32}
-                value={payMethod}
-                onChange={(e) => setPayMethod(e.target.value)}
-              />
-            </Col>
-            <Col sm={7}>
-              <Form.Label>Reference (optional)</Form.Label>
-              <Form.Control
-                type="text"
-                placeholder="UTR / cheque no."
-                maxLength={128}
-                value={payRef}
-                onChange={(e) => setPayRef(e.target.value)}
-              />
-            </Col>
-          </Row>
-          {error ? <div className="alert alert-danger mt-3 mb-0 py-2">{error}</div> : null}
-        </Dialog>
-
-        <Dialog
-          header="Remove payment"
-          visible={Boolean(removePayment)}
-          style={{ width: "28rem" }}
-          modal
-          closable={!loading}
-          onHide={() => {
-            if (!loading) setRemovePayment(null);
-          }}
-          footer={
-            <div className="d-flex justify-content-end gap-2">
-              <Button
-                label="Cancel"
-                className="p-button-text"
-                disabled={loading}
-                onClick={() => setRemovePayment(null)}
-              />
-              <Button
-                label="Remove"
-                severity="danger"
-                loading={loading}
-                onClick={confirmRemovePayment}
-              />
-            </div>
-          }
-        >
-          <p className="mb-0">
-            Remove the payment of{" "}
-            <strong>{money(removePayment?.amount, detail.currency)}</strong>{" "}
-            received on {receivedDate(removePayment?.received_on)}? Use this only
-            to fix a mistake.
-          </p>
-        </Dialog>
-
-        <Dialog
-          header="Credit note (refund)"
+          header="Credit note"
           visible={creditOpen}
           style={{ width: "36rem" }}
           className="credit-note-dialog"
@@ -982,12 +740,13 @@ const Billing = () => {
             <div className="d-flex justify-content-end gap-2">
               <Button
                 label="Cancel"
-                className="p-button-text"
+                className="p-button-text p-button-sm"
                 disabled={loading}
                 onClick={() => setCreditOpen(false)}
               />
               <Button
                 label="Issue credit note"
+                className="p-button-sm"
                 severity="warning"
                 loading={loading}
                 disabled={!creditReady}
@@ -997,23 +756,23 @@ const Billing = () => {
           }
         >
           <p className="mb-2">
-            Refund money the client already paid on{" "}
-            <strong>{detail.invoice_no}</strong>. The invoice stays as issued; the
-            credit note is a separate document with its own PDF.
+            Issue a credit note against <strong>{detail.invoice_no}</strong>. The
+            invoice stays as issued; the credit note is a separate document with
+            its own PDF.
           </p>
           <p className="mb-3 small text-muted">
-            Received {money(detail.received_total || 0, detail.currency)}
+            You can credit up to {money(refundable, detail.currency)}
             {Number(detail.credited_total) > 0
-              ? `, already refunded ${money(detail.credited_total, detail.currency)}`
+              ? ` (already credited ${money(detail.credited_total, detail.currency)})`
               : ""}
-            . You can refund up to {money(refundable, detail.currency)}.
+            .
           </p>
           <Form.Check
             type="radio"
             name="credit-mode"
             id="credit-mode-full"
             className="mb-2"
-            label={`Full refund Â· ${money(refundable, detail.currency)}`}
+            label={`Full credit note · ${money(refundable, detail.currency)}`}
             checked={creditMode === "full"}
             onChange={() => setCreditMode("full")}
           />
@@ -1022,7 +781,7 @@ const Billing = () => {
             name="credit-mode"
             id="credit-mode-amount"
             className={showLineCredits ? "mb-2" : "mb-3"}
-            label="Partial refund Â· enter the amount"
+            label="Partial amount · enter the amount"
             checked={creditMode === "amount"}
             onChange={() => setCreditMode("amount")}
           />
@@ -1032,7 +791,7 @@ const Billing = () => {
               name="credit-mode"
               id="credit-mode-lines"
               className="mb-3"
-              label="Specific line items Â· refund only these services"
+              label="Specific line items · credit only these services"
               checked={creditMode === "lines"}
               onChange={() => setCreditMode("lines")}
             />
@@ -1040,7 +799,7 @@ const Billing = () => {
 
           {creditMode === "amount" ? (
             <Form.Group className="mb-3">
-              <Form.Label>Refund amount</Form.Label>
+              <Form.Label>Credit amount</Form.Label>
               <Form.Control
                 type="text"
                 inputMode="decimal"
@@ -1092,7 +851,7 @@ const Billing = () => {
                     id={`credit-line-${line.invoice_line_id}`}
                     checked={creditLineIds.includes(line.invoice_line_id)}
                     onChange={() => toggleCreditLine(line.invoice_line_id)}
-                    label={`${line.description || "Line"} Â· ${money(
+                    label={`${line.description || "Line"} · ${money(
                       line.amount,
                       detail.currency
                     )}`}
@@ -1107,7 +866,7 @@ const Billing = () => {
               {creditPreview() > refundable + 0.009 ? (
                 <p className="text-danger small mb-2">
                   The selected lines come to more than the{" "}
-                  {money(refundable, detail.currency)} that can be refunded.
+                  {money(refundable, detail.currency)} remaining on this invoice.
                 </p>
               ) : null}
             </>
@@ -1130,7 +889,7 @@ const Billing = () => {
 
           {creditMode ? (
             <p className="mb-2 fw-semibold">
-              Refund {money(creditPreview(), detail.currency)}
+              Credit note {money(creditPreview(), detail.currency)}
             </p>
           ) : null}
           {error ? <div className="alert alert-danger mb-0 py-2">{error}</div> : null}
@@ -1149,12 +908,13 @@ const Billing = () => {
             <div className="d-flex justify-content-end gap-2">
               <Button
                 label="Cancel"
-                className="p-button-text"
+                className="p-button-text p-button-sm"
                 disabled={loading}
                 onClick={() => setVoidOpen(false)}
               />
               <Button
                 label="Void invoice"
+                className="p-button-sm"
                 severity="danger"
                 loading={loading}
                 onClick={voidInvoice}
@@ -1167,8 +927,7 @@ const Billing = () => {
             available for a replacement draft invoice.
           </p>
           <p className="mb-0 text-muted small">
-            Once a payment is recorded, use a credit note to refund the client
-            instead of voiding.
+            If you need to reverse charges after issue, use a credit note instead of voiding.
           </p>
         </Dialog>
 
@@ -1182,11 +941,12 @@ const Billing = () => {
             <div className="d-flex justify-content-end gap-2">
               <Button
                 label="Cancel"
-                className="p-button-text"
+                className="p-button-text p-button-sm"
                 onClick={() => setAddOpen(false)}
               />
               <Button
                 label="Add"
+                className="p-button-sm"
                 disabled={!pickedLineId || loading}
                 loading={loading}
                 onClick={addFromTariff}
@@ -1241,11 +1001,12 @@ const Billing = () => {
             <div className="d-flex justify-content-end gap-2">
               <Button
                 label="Cancel"
-                className="p-button-text"
+                className="p-button-text p-button-sm"
                 onClick={() => setEditLine(null)}
               />
               <Button
                 label="Save"
+                className="p-button-sm"
                 loading={loading}
                 onClick={saveEditLine}
               />
@@ -1336,9 +1097,9 @@ const Billing = () => {
                     </td>
                     <td className="col-num">#{row.fhr_id}</td>
                     <td>{row.client?.name || row.client_id}</td>
-                    <td className="col-code">{row.airport?.iata || "Ã¢ÂÂ"}</td>
-                    <td>{row.aircraft?.type_name || "Ã¢ÂÂ"}</td>
-                    <td className="col-code">{row.rating_date || "Ã¢ÂÂ"}</td>
+                    <td className="col-code">{row.airport?.iata || "ÃÂ¢ÃÂÃÂ"}</td>
+                    <td>{row.aircraft?.type_name || "ÃÂ¢ÃÂÃÂ"}</td>
+                    <td className="col-code">{row.rating_date || "ÃÂ¢ÃÂÃÂ"}</td>
                     <td className="col-money text-end">
                       {money(row.total, row.currency)}
                     </td>
@@ -1408,10 +1169,25 @@ const Billing = () => {
                 {visibleDocs.map((row) => (
                   <tr key={row.invoice_id}>
                     <td className="col-code">{row.invoice_no}</td>
-                    <td>{row.client?.name || row.bill_to?.name || "Ã¢ÂÂ"}</td>
+                    <td>{row.client?.name || row.bill_to?.name || "ÃÂ¢ÃÂÃÂ"}</td>
                     {listTab === "credits" ? (
                       <td className="col-code">
-                        {invoiceNoById.get(Number(row.credits_invoice_id)) || "Ã¢ÂÂ"}
+                        {row.credits_invoice_id ? (
+                          <button
+                            type="button"
+                            className="billing-original-link"
+                            onClick={() =>
+                              navigate(
+                                `${EMPLOYEE_ROUTES.billing}/${row.credits_invoice_id}`
+                              )
+                            }
+                          >
+                            {invoiceNoById.get(Number(row.credits_invoice_id)) ||
+                              `Invoice #${row.credits_invoice_id}`}
+                          </button>
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     ) : (
                       <td className="col-status">
@@ -1429,19 +1205,46 @@ const Billing = () => {
                       {money(row.grand_total, row.currency)}
                     </td>
                     <td className="col-actions text-end">
-                      <Button
-                        label="View"
-                        className="p-button-sm p-button-outlined"
-                        onClick={() =>
-                          navigate(
-                            `${EMPLOYEE_ROUTES.billing}/${
-                              listTab === "credits" && row.credits_invoice_id
-                                ? row.credits_invoice_id
-                                : row.invoice_id
-                            }`
-                          )
-                        }
-                      />
+                      {listTab === "credits" ? (
+                        <Button
+                          label="PDF"
+                          icon="pi pi-file-pdf"
+                          className="p-button-sm p-button-outlined"
+                          onClick={async () => {
+                            if (!row.credits_invoice_id) return;
+                            try {
+                              setError("");
+                              const res = await api.get(
+                                `/billing/invoices/${encodedPage}/${row.credits_invoice_id}`
+                              );
+                              const invoice = res.data?.invoice;
+                              const note = (invoice?.credit_notes || []).find(
+                                (cn) =>
+                                  Number(cn.invoice_id) === Number(row.invoice_id)
+                              );
+                              if (!invoice || !note) {
+                                setError("Could not load credit note for PDF.");
+                                return;
+                              }
+                              downloadCreditNotePdf(invoice, note);
+                            } catch (err) {
+                              setError(
+                                err.response?.data?.message || err.message
+                              );
+                            }
+                          }}
+                        />
+                      ) : (
+                        <Button
+                          label="View"
+                          className="p-button-sm"
+                          onClick={() =>
+                            navigate(
+                              `${EMPLOYEE_ROUTES.billing}/${row.invoice_id}`
+                            )
+                          }
+                        />
+                      )}
                     </td>
                   </tr>
                 ))}

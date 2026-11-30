@@ -12,8 +12,6 @@ const {
   issueInvoice,
   voidInvoice,
   createCreditNote,
-  recordPayment,
-  deletePayment,
   unlockInvoice,
   updateInvoiceLine,
   deleteInvoiceLine,
@@ -254,49 +252,6 @@ router.post(
         message: duplicate
           ? 'Could not assign a credit note number. Try again.'
           : error.message || 'Failed to create credit note',
-      });
-    }
-  }
-);
-
-router.post(
-  '/invoices/:page_name/:invoice_id/payments',
-  authenticateToken,
-  checkPermission('add'),
-  async (req, res) => {
-    try {
-      const invoice = await recordPayment(req.params.invoice_id, {
-        amount: req.body?.amount,
-        received_on: req.body?.received_on,
-        method: req.body?.method,
-        reference: req.body?.reference,
-        recorded_by: req.user?.user_id || req.user?.id || null,
-      });
-      return res.status(201).json({ invoice });
-    } catch (error) {
-      console.error('Record payment failed:', error);
-      return res.status(400).json({
-        message: error.message || 'Failed to record payment',
-      });
-    }
-  }
-);
-
-router.delete(
-  '/invoices/:page_name/:invoice_id/payments/:payment_id',
-  authenticateToken,
-  checkPermission('delete'),
-  async (req, res) => {
-    try {
-      const invoice = await deletePayment(
-        req.params.invoice_id,
-        req.params.payment_id
-      );
-      return res.json({ invoice });
-    } catch (error) {
-      console.error('Delete payment failed:', error);
-      return res.status(400).json({
-        message: error.message || 'Failed to remove payment',
       });
     }
   }

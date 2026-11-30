@@ -200,13 +200,10 @@ function drawPurpleFooterAtBottom(doc, biz, pageWidth, pageHeight) {
   return barH;
 }
 
-const sumBy = (rows, pick) =>
-  (rows || []).reduce((sum, row) => sum + Math.abs(Number(pick(row)) || 0), 0);
-
 /**
  * Tax Invoice or Credit Note PDF — header/footer match FHR download
  * (purple band + logo + bank footer). Pass `note` to draw a credit note
- * (a refund) against `invoice`; omit it for the invoice itself.
+ * against `invoice`; omit it for the invoice itself.
  */
 function buildPdf(invoice, note = null) {
   const isCredit = Boolean(note);
@@ -224,12 +221,6 @@ function buildPdf(invoice, note = null) {
   const contentBottom = pageHeight - footerH - 8;
   const isVoided = !isCredit && invoice.status === "Voided";
   const docTitle = isCredit ? "CREDIT NOTE" : "TAX INVOICE";
-  const payments = Array.isArray(invoice.payments) ? invoice.payments : [];
-  const creditNotes = Array.isArray(invoice.credit_notes)
-    ? invoice.credit_notes
-    : [];
-  const receivedTotal = sumBy(payments, (p) => p.amount);
-  const noteAmount = isCredit ? Math.abs(Number(note.grand_total || 0)) : 0;
   const noteLines = isCredit
     ? (note.lines || []).map((line) => ({
         ...line,
@@ -242,6 +233,15 @@ function buildPdf(invoice, note = null) {
   const docDate = isCredit
     ? note.issued_at || note.created_at
     : invoice.issued_at || invoice.period_from || invoice.createdAt;
+  const subtotal = isCredit
+    ? Math.abs(Number(note.subtotal || 0))
+    : invoice.subtotal;
+  const taxTotal = isCredit
+    ? Math.abs(Number(note.tax_total || 0))
+    : invoice.tax_total;
+  const grandTotal = isCredit
+    ? Math.abs(Number(note.grand_total || 0))
+    : invoice.grand_total;
 
   let y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
 
@@ -305,8 +305,26 @@ function buildPdf(invoice, note = null) {
   leftY += 5;
 
   // —— Right column: logo + Category / Airline / … ——
-  const logoW = 48;
-  const logoH = 20;
+  // Fit logo inside the right column without stretching (contain / fit-content).
+  const logoMaxW = Math.min(48, rightColW);
+  const logoMaxH = 28;
+  let logoW = logoMaxW;
+  let logoH = 20;
+  try {
+    const props = doc.getImageProperties(footerLogo);
+    const ratio =
+      props?.width > 0 && props?.height > 0
+        ? props.width / props.height
+        : 272 / 193;
+    logoW = logoMaxW;
+    logoH = logoW / ratio;
+    if (logoH > logoMaxH) {
+      logoH = logoMaxH;
+      logoW = logoH * ratio;
+    }
+  } catch {
+    // Keep fallback box if properties cannot be read.
+  }
   const logoX = rightColX + (rightColW - logoW) / 2;
   let rightY = y;
   try {
@@ -397,32 +415,12 @@ function buildPdf(invoice, note = null) {
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8);
-  if (isCredit) {
-    doc.setFont("helvetica", "bold");
-    doc.text(
-      `Refund against Tax Invoice No. ${invoice.invoice_no || "—"} dated ${formatDate(invoice.issued_at)}`,
-      marginLeft,
-      y
-    );
-    doc.setFont("helvetica", "normal");
-    y += 4.5;
-    if (note.credit_reason) {
-      const reasonLines = doc.splitTextToSize(
-        `Reason: ${note.credit_reason}`,
-        contentRight - marginLeft
-      );
-      doc.text(reasonLines, marginLeft, y);
-      y += reasonLines.length * 4;
-    }
-    y += 4;
-  } else {
-    doc.text(
-      `Period: ${invoice.period_from || "—"} to ${invoice.period_to || "—"}`,
-      marginLeft,
-      y
-    );
-    y += 8;
-  }
+  doc.text(
+    `Period: ${invoice.period_from || "—"} to ${invoice.period_to || "—"}`,
+    marginLeft,
+    y
+  );
+  y += 8;
 
   // Line table — purple header like FHR section bars
   const colDesc = marginLeft;
@@ -486,64 +484,15 @@ function buildPdf(invoice, note = null) {
     y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
   }
 
-  const ensureRoom = (need) => {
-    if (y + need > contentBottom) {
-      doc.addPage();
-      y = drawPurpleHeader(doc, docTitle, pageWidth, marginLeft, marginRight);
-    }
-  };
-
   doc.setFontSize(9);
-  rightText(
-    doc,
-    `Subtotal: ${money(isCredit ? Math.abs(Number(note.subtotal || 0)) : invoice.subtotal, currency)}`,
-    contentRight,
-    y
-  );
+  rightText(doc, `Subtotal: ${money(subtotal, currency)}`, contentRight, y);
   y += 5;
-  rightText(
-    doc,
-    `Tax: ${money(isCredit ? Math.abs(Number(note.tax_total || 0)) : invoice.tax_total, currency)}`,
-    contentRight,
-    y
-  );
+  rightText(doc, `Tax: ${money(taxTotal, currency)}`, contentRight, y);
   y += 7;
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
-  rightText(
-    doc,
-    isCredit
-      ? `Credit note total (refund): ${money(noteAmount, currency)}`
-      : `Grand total: ${money(invoice.grand_total, currency)}`,
-    contentRight,
-    y
-  );
+  rightText(doc, `Grand total: ${money(grandTotal, currency)}`, contentRight, y);
 
-  if (isCredit) {
-    // Where the original invoice stands once this refund is counted.
-    const refundedToDate = sumBy(
-      creditNotes.filter((n) => n.invoice_id <= note.invoice_id),
-      (n) => n.grand_total
-    );
-    y += 12;
-    ensureRoom(30);
-    doc.setFont("helvetica", "bold");
-    doc.setFontSize(10);
-    doc.text("Invoice summary", marginLeft, y);
-    y += 6;
-    doc.setFont("helvetica", "normal");
-    doc.setFontSize(8);
-    [
-      ["Original invoice total", money(invoice.grand_total, currency)],
-      ["Payments received", money(receivedTotal, currency)],
-      ["Refunded to date (incl. this credit note)", money(refundedToDate, currency)],
-      ["Net received after refunds", money(Math.max(0, receivedTotal - refundedToDate), currency)],
-    ].forEach(([label, value]) => {
-      doc.text(label, marginLeft, y);
-      rightText(doc, value, contentRight, y);
-      y += 5;
-    });
-  }
   // Pin purple bank footer to the bottom of every page (FHR-style page footer).
   const pageCount = doc.getNumberOfPages();
   for (let i = 1; i <= pageCount; i += 1) {
@@ -561,7 +510,7 @@ export function downloadInvoicePdf(invoice) {
   buildPdf(invoice);
 }
 
-/** Credit note = a refund against `invoice`; `note` comes from invoice.credit_notes. */
+/** Credit note PDF from the parent invoice + one entry in invoice.credit_notes. */
 export function downloadCreditNotePdf(invoice, note) {
   buildPdf(invoice, note);
 }

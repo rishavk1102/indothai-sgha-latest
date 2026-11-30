@@ -5,10 +5,9 @@ function toMoney(value) {
 }
 
 /**
- * A credit note is a refund: money the client already paid that is given
- * back. It is issued against one Issued invoice and never records a payment.
+ * A credit note is a refund against one Issued invoice.
  *
- *  full   → every invoice line, in full.
+ *  full   → remaining refundable amount (invoice total − prior credits).
  *  amount → one lump amount (tax stays 0; billing enters the refund amount).
  *  lines  → only the chosen invoice_line_ids.
  */
@@ -19,7 +18,7 @@ function resolveCreditNotePlan(sourceLines, options = {}) {
   if (mode === 'amount') {
     const amount = toMoney(options.amount);
     if (!(amount > 0)) {
-      throw new Error('Enter the amount to refund');
+      throw new Error('Enter the credit amount');
     }
     return { type: 'amount', amount };
   }
@@ -32,7 +31,7 @@ function resolveCreditNotePlan(sourceLines, options = {}) {
     );
     const picked = lines.filter((line) => ids.has(Number(line.invoice_line_id)));
     if (!picked.length) {
-      throw new Error('Select at least one invoice line to refund');
+      throw new Error('Select at least one invoice line to credit');
     }
     return { type: 'lines', lines: picked };
   }
@@ -65,45 +64,26 @@ function creditedTotal(creditNotes) {
   );
 }
 
-function receivedTotal(payments) {
+/** Most that can still be credited: invoice total minus refunds already given. */
+function refundableAmount(grandTotal, creditNotes) {
   return toMoney(
-    (payments || []).reduce((sum, p) => sum + Number(p.amount || 0), 0)
-  );
-}
-
-/** Most that can still be refunded: paid so far minus refunds already given. */
-function refundableAmount(payments, creditNotes) {
-  return toMoney(
-    Math.max(0, receivedTotal(payments) - creditedTotal(creditNotes))
+    Math.max(0, toMoney(grandTotal) - creditedTotal(creditNotes))
   );
 }
 
 /**
- * Where an invoice stands.
- *  received_total  = payments from the client
- *  credited_total  = credit notes (refunds given back)
- *  net_received    = received − refunded
- *  net_invoice     = invoice total − credit notes
- *  balance_due     = what the client still owes (invoice total − received)
- *  refundable      = how much more could still be refunded
+ * Where an invoice stands after credit notes.
+ *  credited_total = credit notes (refunds) so far
+ *  net_invoice    = invoice total − credit notes
+ *  refundable     = how much more can still be credited
  */
-function settlement(grandTotal, payments, creditNotes) {
+function settlement(grandTotal, creditNotes) {
   const total = toMoney(grandTotal);
-  const received = receivedTotal(payments);
   const credited = creditedTotal(creditNotes);
-  const balance = toMoney(Math.max(0, total - received));
-  let payment_status = 'Unpaid';
-  if (credited > 0 && received - credited <= 0) payment_status = 'Fully refunded';
-  else if (received > 0 && balance === 0) payment_status = 'Paid';
-  else if (received > 0) payment_status = 'Partially paid';
   return {
-    received_total: received,
     credited_total: credited,
-    net_received: toMoney(received - credited),
     net_invoice: toMoney(total - credited),
-    balance_due: balance,
-    refundable: toMoney(Math.max(0, received - credited)),
-    payment_status,
+    refundable: toMoney(Math.max(0, total - credited)),
   };
 }
 
@@ -111,7 +91,6 @@ module.exports = {
   resolveCreditNotePlan,
   creditAbsTotal,
   creditedTotal,
-  receivedTotal,
   refundableAmount,
   settlement,
   toMoney,

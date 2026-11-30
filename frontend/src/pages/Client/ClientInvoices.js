@@ -157,24 +157,9 @@ const ClientInvoices = () => {
                 <div className="text-muted">Total</div>
                 <div>{money(detail.grand_total, detail.currency)}</div>
               </Col>
-              <Col md={4}>
-                <div className="text-muted">Received</div>
-                <div>{money(detail.received_total || 0, detail.currency)}</div>
-              </Col>
-              <Col md={4}>
-                <div className="text-muted">Balance due</div>
-                <div>
-                  {money(
-                    detail.balance_due != null
-                      ? detail.balance_due
-                      : Number(detail.grand_total || 0),
-                    detail.currency
-                  )}
-                </div>
-              </Col>
               {(detail.credit_notes || []).length ? (
                 <Col md={4}>
-                  <div className="text-muted">Refunded (credit notes)</div>
+                  <div className="text-muted">Credited (credit notes)</div>
                   <div>{money(detail.credited_total || 0, detail.currency)}</div>
                 </Col>
               ) : null}
@@ -212,39 +197,10 @@ const ClientInvoices = () => {
             </tbody>
           </Table>
         </Card>
-        {(detail.payments || []).length ? (
-          <Card className="mt-3">
-            <Card.Header>Payments received ({detail.payments.length})</Card.Header>
-            <Table responsive hover className="mb-0">
-              <thead>
-                <tr>
-                  <th>Received on</th>
-                  <th>Method / reference</th>
-                  <th className="text-end">Amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {detail.payments.map((payment) => (
-                  <tr key={payment.payment_id}>
-                    <td>{shortDate(payment.received_on)}</td>
-                    <td>
-                      {[payment.method, payment.reference]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </td>
-                    <td className="text-end">
-                      {money(payment.amount, detail.currency)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </Card>
-        ) : null}
         {(detail.credit_notes || []).length ? (
           <Card className="mt-3">
             <Card.Header>
-              Credit notes / refunds ({detail.credit_notes.length})
+              Credit notes ({detail.credit_notes.length})
             </Card.Header>
             <Table responsive hover className="mb-0">
               <thead>
@@ -252,7 +208,7 @@ const ClientInvoices = () => {
                   <th>No.</th>
                   <th>Issued on</th>
                   <th>Reason</th>
-                  <th className="text-end">Refund</th>
+                  <th className="text-end">Amount</th>
                   <th />
                 </tr>
               </thead>

@@ -48,11 +48,21 @@ export function EmployeePageHeader({
   primaryIcon = "pi pi-plus",
   onPrimary,
   extra,
+  badge,
 }) {
   return (
     <div className="employee-page-header">
-      <div>
-        <EmployeeBreadcrumbs backTo={backTo} backLabel={backLabel} items={items} />
+      <div className="employee-page-header__lead">
+        <div className="employee-page-header__crumb-row">
+          <EmployeeBreadcrumbs
+            backTo={backTo}
+            backLabel={backLabel}
+            items={items}
+          />
+          {badge ? (
+            <div className="employee-page-header__badge">{badge}</div>
+          ) : null}
+        </div>
         {title ? <h4 className="employee-page-header__title">{title}</h4> : null}
       </div>
       <div className="employee-page-header__actions">

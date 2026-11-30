@@ -9,9 +9,10 @@ import { Checkbox } from "primereact/checkbox";
 import api from '../api/axios';
 import GifLoder from '../interfaces/GifLoder';
 
-const Permissions = ({ onClose }) => {
+const Permissions = ({ onClose, role = null }) => {
+  const lockedRole = Boolean(role?.Role_id);
   const [value, setValue] = useState('');
-  const [selectedRole, setSelectedRole] = useState(null);
+  const [selectedRole, setSelectedRole] = useState(role || null);
   const [roles, setRoles] = useState([]);
   const [pages, setPages] = useState([]);
   const [showInput, setShowInput] = useState(false);
@@ -24,7 +25,7 @@ const Permissions = ({ onClose }) => {
   };
 
   useEffect(() => {
-    fetchRoles();
+    if (!lockedRole) fetchRoles();
     fetchPages();
   }, []);
 
@@ -145,7 +146,9 @@ const Permissions = ({ onClose }) => {
   return (
     <>
       <div className="py-3 mb-4 d-flex justify-content-between align-items-center border-bottom bg-white sticky-top">
-        <h6 className="text-black">Roles & Permissions</h6>
+        <h6 className="text-black">
+          {lockedRole ? `Edit ${role.role_name}` : "Roles & Permissions"}
+        </h6>
         <Button
           label="Save Permissions"
           severity="success"
@@ -155,33 +158,43 @@ const Permissions = ({ onClose }) => {
         />
       </div>
       <div className="mb-3 permisionsDiv position-relative">
-        <label className="d-flex align-items-center justify-content-between">
-          Select Role
-          <Button
-            icon="pi pi-plus"
-            severity="danger"
-            className="p-0 border-0"
-            style={{ width: "30px" }}
-            text
-            tooltip="Add Role"
-            tooltipOptions={{ position: "left" }}
-            onClick={() => setShowInput(true)}
-          />
-        </label>
+        {lockedRole ? (
+          <>
+            <label>Role</label>
+            <InputText
+              value={selectedRole?.role_name || ''}
+              readOnly
+              className="w-100"
+            />
+          </>
+        ) : (
+          <>
+            <label className="d-flex align-items-center justify-content-between">
+              Select Role
+              <Button
+                icon="pi pi-plus"
+                severity="danger"
+                className="p-0 border-0"
+                style={{ width: "30px" }}
+                text
+                tooltip="Add Role"
+                tooltipOptions={{ position: "left" }}
+                onClick={() => setShowInput(true)}
+              />
+            </label>
 
-        <Dropdown
-          value={selectedRole}
-          onChange={(e) => {
-            console.log('Selected Role:', e.value);
-            setSelectedRole(e.value);
-          }}
-          options={roles}
-          optionLabel="role_name"
-          placeholder="Select Role"
-          className="w-100"
-        />
+            <Dropdown
+              value={selectedRole}
+              onChange={(e) => setSelectedRole(e.value)}
+              options={roles}
+              optionLabel="role_name"
+              placeholder="Select Role"
+              className="w-100"
+            />
+          </>
+        )}
 
-        {showInput && (
+        {!lockedRole && showInput && (
           <div
             className="card p-2 border rounded bg-light mt-2"
             style={{

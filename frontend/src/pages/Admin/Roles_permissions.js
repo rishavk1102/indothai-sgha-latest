@@ -25,6 +25,7 @@ const Roles_permissions = () => {
   const [debouncedSearch] = useDebounce(searchTerm, 500); // 500ms debounce
   const [visibleRight, setVisibleRight] = useState(false);
   const [visibleRight2, setVisibleRight2] = useState(false);
+  const [editRole, setEditRole] = useState(null);
   const goBack = () => {
     navigate(-1); // This will take the user back to the previous page in history
   };
@@ -155,7 +156,10 @@ const Roles_permissions = () => {
             icon="pi pi-plus"
             severity="help"
             className="py-2"
-            onClick={() => setVisibleRight(true)}
+            onClick={() => {
+              setEditRole(null);
+              setVisibleRight(true);
+            }}
             style={{ fontSize: "14px" }}
           />
         </Col>
@@ -264,7 +268,14 @@ const Roles_permissions = () => {
                             text
                             tooltip="Edit"
                             tooltipOptions={{ position: "left" }}
-                            onClick={() => setVisibleRight(true)}
+                            onClick={() => {
+                              setEditRole({
+                                Role_id: role.Role_id,
+                                role_name: role.role_name,
+                                role_description: role.role_description,
+                              });
+                              setVisibleRight(true);
+                            }}
                           />
                         </td>
                       </tr>
@@ -278,8 +289,18 @@ const Roles_permissions = () => {
         </Col>
       </Row>
 
-      <Sidebar visible={visibleRight} position="right" style={{ width: '500px' }} onHide={() => setVisibleRight(false)}>
-        <Permissions onClose={() => setVisibleRight(false)} />
+      <Sidebar
+        visible={visibleRight}
+        position="right"
+        className="permissions-sidebar"
+        style={{ width: '500px' }}
+        onHide={() => setVisibleRight(false)}
+      >
+        <Permissions
+          key={editRole?.Role_id || "new"}
+          role={editRole}
+          onClose={() => setVisibleRight(false)}
+        />
       </Sidebar>
 
       <Sidebar visible={visibleRight2} position="right" style={{ width: '500px' }} onHide={() => setVisibleRight2(false)}>

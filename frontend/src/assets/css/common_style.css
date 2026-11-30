@@ -81,6 +81,12 @@ table .p-chip span{
     width: 40px;
     height: 40px;
 }
+/* Roles drawer: start below the fixed app header so its title/Save row stays visible */
+.permissions-sidebar.p-sidebar {
+    top: 0 !important;
+    align-self: flex-end;
+    height: calc(100vh - 60px) !important;
+}
 /* FHR Import drawer: keep full viewport, scroll body, close button visible */
 .fhr-import-sidebar.p-sidebar {
     top: 0 !important;

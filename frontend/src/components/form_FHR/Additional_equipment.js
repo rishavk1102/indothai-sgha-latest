@@ -108,6 +108,7 @@ const Additional_equipment = forwardRef(({ userId, fhr_id, page_name, aircraft_i
     const [adhocOptions, setAdhocOptions] = useState([]);
     const [adhocCustomName, setAdhocCustomName] = useState('');
     const [fieldErrors, setFieldErrors] = useState({});
+    const [adhocToRemove, setAdhocToRemove] = useState(null);
     const isLocked = ['Submitted', 'Completed', 'Cancelled'].includes(fhrStatus);
 
     useEffect(() => {
@@ -350,11 +351,20 @@ const Additional_equipment = forwardRef(({ userId, fhr_id, page_name, aircraft_i
         }
     };
 
-    const deleteAdhocEquipment = async (item) => {
+    const deleteAdhocEquipment = (item) => {
         if (!item?.is_adhoc || !item.additional_equipment_id) return;
-        if (!window.confirm(`Remove ad-hoc service "${item.service_name}"?`)) return;
+        setAdhocToRemove(item);
+    };
+
+    const confirmDeleteAdhocEquipment = async () => {
+        const item = adhocToRemove;
+        if (!item?.is_adhoc || !item.additional_equipment_id) {
+            setAdhocToRemove(null);
+            return;
+        }
         try {
             setLoading(true);
+            setAdhocToRemove(null);
             await api.delete(`/FHR/adhoc-equipment/${page_name}/${item.additional_equipment_id}`);
             refreshCreationStatus();
             refreshEquipmentList();
@@ -1000,6 +1010,35 @@ const Additional_equipment = forwardRef(({ userId, fhr_id, page_name, aircraft_i
                         placeholder="Optional note"
                     />
                 </Form.Group>
+            </Dialog>
+            <Dialog
+                visible={!!adhocToRemove}
+                style={{ width: '500px' }}
+                modal
+                dismissableMask
+                onHide={() => setAdhocToRemove(null)}
+            >
+                <h6>Remove ad-hoc service?</h6>
+                <hr />
+                <p className="mb-0">
+                    Remove ad-hoc service &quot;{adhocToRemove?.service_name}&quot; from this FHR?
+                </p>
+                <div className="d-flex justify-content-end gap-2 mt-3">
+                    <Button
+                        label="Cancel"
+                        icon="pi pi-times"
+                        className="py-1"
+                        severity="secondary"
+                        onClick={() => setAdhocToRemove(null)}
+                    />
+                    <Button
+                        label="Remove"
+                        icon="pi pi-trash"
+                        className="py-1 text-white"
+                        severity="danger"
+                        onClick={confirmDeleteAdhocEquipment}
+                    />
+                </div>
             </Dialog>
         </Row>
     );

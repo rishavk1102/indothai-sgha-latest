@@ -34,6 +34,7 @@ const Fhr_view = ({
     const [linkedInvoice, setLinkedInvoice] = useState(null);
     const [contentReady, setContentReady] = useState(false);
     const [pdfBusy, setPdfBusy] = useState(false);
+    const [pdfError, setPdfError] = useState('');
     const pdfRootRef = useRef(null);
     const autoDownloadRan = useRef(false);
 
@@ -118,7 +119,7 @@ const Fhr_view = ({
             );
         } catch (err) {
             console.error("[Fhr_view] PDF download failed:", err);
-            window.alert(err?.message || "Failed to download FHR PDF.");
+            setPdfError(err?.message || "Failed to download FHR PDF.");
         } finally {
             setPdfBusy(false);
             onPdfDownloadDone?.();
@@ -602,6 +603,26 @@ const Fhr_view = ({
                 </Row>
             ) : null}
             </div>
+            <Dialog
+                visible={!!pdfError}
+                style={{ width: '500px' }}
+                modal
+                dismissableMask
+                onHide={() => setPdfError('')}
+            >
+                <h6>Could not download PDF</h6>
+                <hr />
+                <p className="mb-0">{pdfError}</p>
+                <div className="d-flex justify-content-end gap-2 mt-3">
+                    <Button
+                        label="OK"
+                        icon="pi pi-check"
+                        className="py-1 text-white"
+                        severity="warning"
+                        onClick={() => setPdfError('')}
+                    />
+                </div>
+            </Dialog>
         </>
     );
 };

@@ -34,6 +34,7 @@ const Import_fhr = () => {
 
     const [progressMessages, setProgressMessages] = useState([]);
     const [showDownloadDialog, setShowDownloadDialog] = useState(false);
+    const [notice, setNotice] = useState(null);
 
     const [excelDataList, setExcelDataList] = useState([]);
     const [sortOrder, setSortOrder] = useState("DESC");
@@ -339,15 +340,15 @@ const Import_fhr = () => {
 
     const handleGenerateFHR = async () => {
         setLoading(true);
+        let noticePayload = null;
         try {
             const res = await api.post(`/FHR/generate-fhr/${PAGE_NAME}`);
             const created = res.data?.createdCount ?? 0;
             const skipped = res.data?.skippedEmptyRange ?? 0;
-            window.alert(
+            const message =
                 res.data?.message ||
                 `Created ${created} draft FHR(s).` +
-                (skipped ? ` Skipped ${skipped} row(s) with no matching flight dates.` : '')
-            );
+                (skipped ? ` Skipped ${skipped} row(s) with no matching flight dates.` : '');
             if (socket) {
                 socket.emit('view-excel-data', {
                     role_id: roleId,
@@ -357,19 +358,32 @@ const Import_fhr = () => {
                     searchTerm: debouncedSearchTerm,
                 });
             }
-            if (created > 0) {
-                navigate('/dashboard/FHR_draft');
-            }
+            noticePayload = {
+                header: created > 0 ? 'Draft FHRs created' : 'Generate FHR',
+                message,
+                goDrafts: created > 0,
+            };
         } catch (error) {
             console.error('Generate FHR error:', error);
             if (error.response?.status === 403) {
                 setUnauthorized(true);
             } else {
-                window.alert(error.response?.data?.message || 'Failed to generate FHR.');
+                noticePayload = {
+                    header: 'Could not generate FHR',
+                    message: error.response?.data?.message || 'Failed to generate FHR.',
+                    goDrafts: false,
+                };
             }
         } finally {
             setLoading(false);
         }
+        if (noticePayload) setNotice(noticePayload);
+    };
+
+    const closeNotice = () => {
+        const goDrafts = notice?.goDrafts;
+        setNotice(null);
+        if (goDrafts) navigate('/dashboard/FHR_draft');
     };
 
 
@@ -735,6 +749,27 @@ const Import_fhr = () => {
                             {msg}
                         </div>
                     ))}
+                </div>
+            </Dialog>
+
+            <Dialog
+                visible={!!notice}
+                style={{ width: '500px' }}
+                modal
+                dismissableMask
+                onHide={closeNotice}
+            >
+                <h6>{notice?.header || 'Notice'}</h6>
+                <hr />
+                <p className="mb-0">{notice?.message}</p>
+                <div className="d-flex justify-content-end gap-2 mt-3">
+                    <Button
+                        label={notice?.goDrafts ? 'Open drafts' : 'OK'}
+                        icon="pi pi-check"
+                        className="py-1 text-white"
+                        severity="warning"
+                        onClick={closeNotice}
+                    />
                 </div>
             </Dialog>
 

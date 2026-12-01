@@ -39,7 +39,10 @@ import {
   fetchCatalogAirports,
   formatAirportFilterLabel,
 } from "../../api/clientCatalog";
-import { persistClientEditSession } from "../../utils/clientWorkspace";
+import {
+  formatFormDetailsAircraft,
+  persistClientEditSession,
+} from "../../utils/clientWorkspace";
 import { getSocket } from "../../context/socket";
 import {
   buildDraftFromSubmissionRecord,
@@ -1265,6 +1268,13 @@ const Sgha_reportsummary = () => {
                                               }
                                             </li>
                                           )}
+                                          {formatFormDetailsAircraft(
+                                            submission.form_details,
+                                          ).map((line, i) => (
+                                            <li className="mb-1" key={`ac-${i}`}>
+                                              <strong>Aircraft:</strong> {line}
+                                            </li>
+                                          ))}
                                           {submission.form_details
                                             .other_details && (
                                             <li className="mb-1">

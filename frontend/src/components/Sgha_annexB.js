@@ -1740,7 +1740,18 @@ const Sgha_annexB = ({
             </td>
             {["region", "mtow", "limit"].map((field) => (
               <td className="align-middle" key={field}>
-                {otherSelected ? (
+                {otherSelected && field === "region" ? (
+                  <select
+                    className="form-select form-select-sm"
+                    aria-label="Other aircraft region"
+                    value={otherAircraft.region}
+                    onChange={(e) => updateOtherAircraft("region", e.target.value)}
+                  >
+                    <option value="">Region</option>
+                    <option value="Domestic">Domestic</option>
+                    <option value="International">International</option>
+                  </select>
+                ) : otherSelected ? (
                   <input
                     type="text"
                     className="form-control form-control-sm"

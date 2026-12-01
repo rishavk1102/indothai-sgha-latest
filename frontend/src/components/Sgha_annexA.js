@@ -1426,9 +1426,77 @@ const Sgha_annexA = ({ templateYear = 2025, templateName = null }) => {
               (onlyCargo && currentState.checked === true);
 
             // Count how many checkboxes will be shown
-            const checkboxCount = [showRamp, showComp, showCargo].filter(
-              Boolean,
-            ).length;
+            // Cargo never stands alone with Ramp/COMP: "Ramp + Cargo" (or "COMP + Cargo")
+            // is one item, so a single box covers both.
+            const mergeCargo = showCargo && (showRamp || showComp);
+            const mergedPrimary = showRamp ? "ramp" : "comp";
+            const mergedChecked =
+              (mergedPrimary === "ramp" ? rampChecked : compChecked) ||
+              cargoChecked;
+            const checkboxCount = mergeCargo
+              ? 1
+              : [showRamp, showComp, showCargo].filter(Boolean).length;
+
+            const toggleMerged = (checked) => {
+              setCheckboxStates((prev) => {
+                const legacyId = item.id.replace(/:f\d+:/, ":");
+                const currentItemState =
+                  prev[sectionKey]?.[item.id] ||
+                  prev[sectionKey]?.[legacyId] || {
+                    ramp: item.ramp === true,
+                    comp: item.comp === true,
+                    cargo: item.cargo === true,
+                  };
+                let subItems = updateSubItemsRecursivelyServiceType(
+                  currentItemState.subItems || {},
+                  mergedPrimary,
+                  checked,
+                );
+                subItems = updateSubItemsRecursivelyServiceType(
+                  subItems,
+                  "cargo",
+                  checked,
+                );
+                let updated = {
+                  ...prev,
+                  [sectionKey]: {
+                    ...(prev[sectionKey] || {}),
+                    [item.id]: {
+                      ...currentItemState,
+                      ramp: currentItemState.ramp === true,
+                      comp: currentItemState.comp === true,
+                      [mergedPrimary]: checked,
+                      cargo: checked,
+                      subItems,
+                    },
+                  },
+                };
+                if (
+                  item.subItems &&
+                  Array.isArray(item.subItems) &&
+                  item.subItems.length > 0
+                ) {
+                  updated = updateChildItemsInState(
+                    updated,
+                    sectionKey,
+                    item.subItems,
+                    mergedPrimary,
+                    checked,
+                  );
+                  updated = updateChildItemsInState(
+                    updated,
+                    sectionKey,
+                    item.subItems,
+                    "cargo",
+                    checked,
+                  );
+                }
+                setTimeout(() => {
+                  saveCheckboxStates(updated);
+                }, 0);
+                return updated;
+              });
+            };
 
             return (
               <React.Fragment key={item.id}>
@@ -1457,7 +1525,14 @@ const Sgha_annexA = ({ templateYear = 2025, templateName = null }) => {
                     minWidth: checkboxCount > 0 ? "40px" : "0px",
                   }}
                 >
-                  {showRamp && (
+                  {mergeCargo && (
+                    <Checkbox
+                      inputId={`${item.id}-${mergedPrimary}-cargo`}
+                      checked={mergedChecked}
+                      onChange={(e) => toggleMerged(e.checked)}
+                    />
+                  )}
+                  {showRamp && !mergeCargo && (
                     <Checkbox
                       inputId={`${item.id}-ramp`}
                       checked={rampChecked}
@@ -1515,7 +1590,7 @@ const Sgha_annexA = ({ templateYear = 2025, templateName = null }) => {
                       }}
                     />
                   )}
-                  {showComp && (
+                  {showComp && !mergeCargo && (
                     <Checkbox
                       inputId={`${item.id}-comp`}
                       checked={compChecked}
@@ -1573,7 +1648,7 @@ const Sgha_annexA = ({ templateYear = 2025, templateName = null }) => {
                       }}
                     />
                   )}
-                  {showCargo && (
+                  {showCargo && !mergeCargo && (
                     <Checkbox
                       inputId={`${item.id}-cargo`}
                       checked={cargoChecked}

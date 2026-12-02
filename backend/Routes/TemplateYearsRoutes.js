@@ -7,10 +7,11 @@ const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 
 // Get all template years
+// Read-only year/template lists are needed by both employees and clients
+// (New SGHA template picker), and callers send no page_name, so login is enough.
 router.get(
   '/all',
   authenticateToken,
-  checkPermission('view'),
   async (req, res) => {
     try {
       const years = await TemplateYears.findAll({
@@ -107,7 +108,6 @@ router.get(
 router.get(
   '/years-with-status',
   authenticateToken,
-  checkPermission('view'),
   async (req, res) => {
     try {
       const years = await TemplateYears.findAll({

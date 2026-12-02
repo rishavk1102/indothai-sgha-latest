@@ -5,7 +5,7 @@ const checkPermission = (action) => {
     try {
       const user = req.user;
       const page_name =
-        req.params.page_name || req.body.page_name || req.query.page_name;
+        req.params?.page_name || req.body?.page_name || req.query?.page_name;
       const roleId = user?.Role_id || user?.role_id || user?.roleId;
 
       const { allowed, error } = await roleAllowedOnPage(

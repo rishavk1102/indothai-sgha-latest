@@ -115,8 +115,8 @@ router.post(
 // Get table row by row_id
 router.get(
   '/table-row/:row_id/:page_name',
+  // Read-only; the client Annex A step needs it, so login is enough.
   authenticateToken,
-  checkPermission('view'),
   async (req, res) => {
     try {
       const { row_id } = req.params;

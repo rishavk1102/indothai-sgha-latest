@@ -160,8 +160,9 @@ router.post(
 // Get template content by year and type (optional template_name for multiple templates per year)
 router.get(
   '/get/:year/:type/:page_name',
+  // Read-only: clients and employees both need template content to render
+  // Main Agreement / Annex A / Annex B / PDFs, so login is enough (no page permission).
   authenticateToken,
-  checkPermission('view'),
   async (req, res) => {
     try {
       const { year, type } = req.params;

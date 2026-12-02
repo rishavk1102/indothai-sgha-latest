@@ -184,6 +184,21 @@ async function snapshotTariffFromSubmission(submissionId, options = {}) {
       transaction,
     });
     if (existing) {
+      // Prices stay frozen, but the employee can still correct the effective window
+      // by re-saving the Completed submission with new dates.
+      const nextFrom = toDateOnly(options.effective_from);
+      const nextTo = toDateOnly(options.effective_to);
+      const changes = {};
+      if (nextFrom && nextFrom !== toDateOnly(existing.effective_from)) {
+        changes.effective_from = nextFrom;
+      }
+      if (nextTo && nextTo !== toDateOnly(existing.effective_to)) {
+        changes.effective_to = nextTo;
+      }
+      if (Object.keys(changes).length) {
+        await existing.update(changes, { transaction });
+        return { tariff: existing, created: false, reason: 'dates_updated' };
+      }
       return { tariff: existing, created: false, reason: 'already_exists' };
     }
 

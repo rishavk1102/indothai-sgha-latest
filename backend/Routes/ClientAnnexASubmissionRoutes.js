@@ -942,6 +942,28 @@ router.put("/annex-a-submissions/:submission_id/status", async (req, res) => {
       });
     }
 
+    // Gate Complete while any custom clause is still pending admin decision
+    if (status === "Completed") {
+      try {
+        const SubmissionCustomClause = require("../NewModels/SubmissionCustomClause");
+        const pendingCount = await SubmissionCustomClause.count({
+          where: {
+            submission_id: submissionIdInt,
+            status: "pending",
+          },
+        });
+        if (pendingCount > 0) {
+          return res.status(400).json({
+            message: `Cannot complete: ${pendingCount} custom clause(s) still pending review`,
+            error: "Pending custom clauses",
+            pending_custom_clauses: pendingCount,
+          });
+        }
+      } catch (gateErr) {
+        console.warn("custom clause complete gate skipped:", gateErr.message);
+      }
+    }
+
     // Build update object
     const updateData = {
       updated_at: new Date(),

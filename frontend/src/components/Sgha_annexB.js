@@ -3,23 +3,30 @@ import { Accordion, AccordionTab } from "primereact/accordion";
 import { Button } from "primereact/button";
 import { Checkbox } from "primereact/checkbox";
 import { Chip } from "primereact/chip";
-import { Steps } from "primereact/steps";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Table } from "react-bootstrap";
 import { useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import { fetchAircraftOptionsWithFallback } from "../api/clientCatalog";
 import AgreementBodyHtml from "./AgreementBodyHtml";
+import AgreementSectionPager from "./AgreementSectionPager";
+import ProposeCustomClause from "./ProposeCustomClause";
 import { useAuth } from "../context/AuthContext";
 import { getSocket } from "../context/socket";
 import CustomToast from "./CustomToast";
+import useAgreementSectionPager from "../hooks/useAgreementSectionPager";
+import { CLAUSE_PARTS } from "../utils/customClauses";
 import {
   aircraftOptionRowId,
+  airportChipLabel,
   buildAircraftOptionsVariable,
   buildFormDetailsAircraftFields,
   buildFormDetailsAirportFields,
   clearClientDraft,
+  copyAnnexBSelectionsBetweenAirports,
+  getAnnexBSelections,
   getEditingSubmissionId,
+  getServerDraftId,
   loadClientDraft,
   getHomeAircraftSelections,
   getSelectedAircraftIds,
@@ -27,7 +34,9 @@ import {
   getSelectedAirportLabel,
   getSelectedAirportOffice,
   OTHER_AIRCRAFT_SELECT_VALUE,
+  upsertAnnexBSelections,
 } from "../utils/clientWorkspace";
+import { SECTION_DOC_KEYS } from "../utils/agreementSectionProgress";
 import { selectHandlingCompany } from "../utils/sghaClauseParser";
 import {
   buildAnnexASubmissionSelections,
@@ -38,6 +47,9 @@ import {
 import { shouldShowClientPrices } from "../utils/submissionDraftHydrate";
 import { walkAgreementListTree } from "../utils/nestedListHtml";
 import { CLIENT_ROUTES } from "./ClientPageChrome";
+import { markSghaDraftSubmitted } from "../api/sghaDrafts";
+import { Dialog } from "primereact/dialog";
+import { MultiSelect } from "primereact/multiselect";
 
 function formatAnnexBHeading(headingNo, title) {
   const no = String(headingNo || "").trim();
@@ -54,6 +66,11 @@ const Sgha_annexB = ({
   templateName = null,
   formData = {},
   selectedCities = [],
+  airports = [],
+  multiMode = false,
+  onAirportComplete = null,
+  airportId = null,
+  onSectionCursorChange = null,
 }) => {
   const { role, roleId, userId, username } = useAuth();
   const [showPrices, setShowPrices] = useState(role !== "Client");
@@ -64,6 +81,12 @@ const Sgha_annexB = ({
   const toastRef = useRef(null);
   const [visibleRight, setVisibleRight] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [copyDialogVisible, setCopyDialogVisible] = useState(false);
+  const [copyMode, setCopyMode] = useState("to");
+  const [copyTargets, setCopyTargets] = useState([]);
+  const [copySourceId, setCopySourceId] = useState(null);
+  const [unmatchedAircraft, setUnmatchedAircraft] = useState([]);
+  const [copiedBanner, setCopiedBanner] = useState(null);
 
   useEffect(() => {
     if (role !== "Client") {
@@ -270,6 +293,46 @@ const Sgha_annexB = ({
     if (!savedAdditionalChargeKey) return;
     setSelectedAdditionalChargeIds(savedAdditionalChargeKey.split(","));
   }, [savedAdditionalChargeKey]);
+
+  // Restore Annex B picks from draft when switching airports
+  useEffect(() => {
+    const airportId = selectedCities[0]?.airport_id;
+    if (airportId == null) return;
+    const stored = getAnnexBSelections(airportId);
+    if (!stored) return;
+    if (Array.isArray(stored.selectedAircraftIds)) {
+      setSelectedAircraftIds(stored.selectedAircraftIds.map(String));
+    }
+    if (Array.isArray(stored.selectedAdditionalChargeIds)) {
+      setSelectedAdditionalChargeIds(
+        stored.selectedAdditionalChargeIds.map(String),
+      );
+    }
+    if (stored.otherAircraft && typeof stored.otherAircraft === "object") {
+      setOtherAircraft({
+        name: stored.otherAircraft.name || "",
+        region: stored.otherAircraft.region || "",
+        mtow: stored.otherAircraft.mtow || "",
+        limit: stored.otherAircraft.limit || "",
+      });
+    }
+  }, [selectedCities[0]?.airport_id]);
+
+  // Persist Annex B selections into the client draft (per airport)
+  useEffect(() => {
+    const airportId = selectedCities[0]?.airport_id;
+    if (airportId == null) return;
+    upsertAnnexBSelections(airportId, {
+      selectedAircraftIds,
+      selectedAdditionalChargeIds,
+      otherAircraft,
+    });
+  }, [
+    selectedCities[0]?.airport_id,
+    selectedAircraftIds,
+    selectedAdditionalChargeIds,
+    otherAircraft,
+  ]);
 
   // State for Annex A checkbox states - initialize from localStorage if available
   const [annexAStates, setAnnexAStates] = useState(() => {
@@ -644,11 +707,8 @@ const Sgha_annexB = ({
     }
   };
 
-  /*---------------For Last Step---------------*/
-  const stepsRef = useRef(null);
-
-  // Steps/charges sections come only from template data — no fallback list
-  const items = useMemo(() => {
+  // Charges pages come only from template data — no fallback list
+  const annexBPages = useMemo(() => {
     if (!parsedSections.length) return [];
     const seen = {};
     return parsedSections.map((section, index) => {
@@ -658,28 +718,35 @@ const Sgha_annexB = ({
       const withNo = section.headingNo
         ? formatAnnexBHeading(section.headingNo, heading)
         : heading;
-      const key = withNo.toLowerCase();
-      seen[key] = (seen[key] || 0) + 1;
+      const keyBase = withNo.toLowerCase();
+      seen[keyBase] = (seen[keyBase] || 0) + 1;
+      const label = seen[keyBase] > 1 ? `${withNo} (${seen[keyBase]})` : withNo;
       return {
-        label: seen[key] > 1 ? `${withNo} (${seen[key]})` : withNo,
-        command: () => setActiveIndex(index),
+        key: String(section.headingNo || section.id || `b-${index}`),
+        label,
+        sectionIndex: index,
       };
     });
   }, [parsedSections]);
 
-  // Auto scroll active step into view
+  const resolvedAirportId =
+    airportId ?? selectedCities[0]?.airport_id ?? null;
+
+  const annexBPager = useAgreementSectionPager({
+    airportId: resolvedAirportId,
+    docKey: SECTION_DOC_KEYS.annexB,
+    pages: annexBPages,
+    onCursorChange: onSectionCursorChange,
+  });
+
+  // Keep legacy activeIndex in sync with locked pager cursor
   useEffect(() => {
-    const activeStep = stepsRef.current?.querySelector(
-      ".p-steps-item.p-highlight",
-    );
-    if (activeStep) {
-      activeStep.scrollIntoView({
-        behavior: "auto",
-        block: "nearest",
-        inline: "nearest",
-      });
+    if (annexBPager.pageIndex !== activeIndex) {
+      setActiveIndex(annexBPager.pageIndex);
     }
-  }, [activeIndex]);
+  }, [annexBPager.pageIndex, activeIndex]);
+
+  const items = annexBPages;
 
   // Show toast message helper
   const showMessage = (severity, detail) => {
@@ -689,7 +756,7 @@ const Sgha_annexB = ({
 
   const handleNext = async () => {
     if (activeIndex < items.length - 1) {
-      setActiveIndex((prev) => prev + 1);
+      annexBPager.next();
     } else {
       // Submit button clicked - save Annex A selections to database
       if (isSubmitting) {
@@ -732,6 +799,29 @@ const Sgha_annexB = ({
       setIsSubmitting(true);
 
       try {
+        const airportId = selectedCities[0]?.airport_id;
+        upsertAnnexBSelections(airportId, {
+          selectedAircraftIds,
+          selectedAdditionalChargeIds,
+          otherAircraft,
+        });
+
+        // Multi-airport: mark this airport ready and let Agreement show review / next airport
+        if (multiMode && typeof onAirportComplete === "function") {
+          showMessage(
+            "success",
+            "Airport marked ready. Continue other airports or open Review & submit.",
+          );
+          onAirportComplete({
+            airportId,
+            selectedAircraftIds,
+            selectedAdditionalChargeIds,
+            otherAircraft,
+          });
+          setIsSubmitting(false);
+          return;
+        }
+
         // Get the latest state from Annex A (from localStorage - includes all modifications)
         const latestAnnexAState = localStorage.getItem("sgha_annex_a_states");
 
@@ -1018,8 +1108,32 @@ const Sgha_annexB = ({
               );
             }
           }
+
+          try {
+            const { clausesForSubmit } = await import("../utils/customClauses");
+            const clauses = clausesForSubmit(selectedCities[0]?.airport_id);
+            if (clauses.length) {
+              await api.post(
+                `/api/client/annex-a-submissions/${submissionId}/custom-clauses`,
+                { clauses },
+              );
+            }
+          } catch (clauseErr) {
+            console.warn("Failed to attach custom clauses:", clauseErr);
+          }
         }
 
+        const draftId = getServerDraftId(loadClientDraft());
+        if (draftId) {
+          try {
+            await markSghaDraftSubmitted(draftId);
+          } catch (draftErr) {
+            console.warn(
+              "Failed to mark SGHA draft submitted (non-blocking):",
+              draftErr?.response?.data?.message || draftErr,
+            );
+          }
+        }
         clearClientDraft({ clearAnnexA: true });
         navigate(CLIENT_ROUTES.submissions, {
           replace: true,
@@ -2238,8 +2352,190 @@ const Sgha_annexB = ({
     setRows(updatedRows);
   };
 
+  const activeAirportId = selectedCities[0]?.airport_id;
+  const otherAirports = (airports || []).filter(
+    (a) =>
+      a?.airport_id != null &&
+      String(a.airport_id) !== String(activeAirportId),
+  );
+  const showCopyTools = multiMode && otherAirports.length > 0;
+
+  const applyAnnexBCopy = () => {
+    if (copyMode === "to") {
+      const targets = copyTargets || [];
+      if (!targets.length || activeAirportId == null) return;
+      upsertAnnexBSelections(activeAirportId, {
+        selectedAircraftIds,
+        selectedAdditionalChargeIds,
+        otherAircraft,
+      });
+      const allUnmatched = [];
+      targets.forEach((targetId) => {
+        const result = copyAnnexBSelectionsBetweenAirports({
+          sourceAirportId: activeAirportId,
+          targetAirportId: targetId,
+          sourceFormData: formData,
+          targetFormData: formData,
+          sourceSelections: {
+            selectedAircraftIds,
+            selectedAdditionalChargeIds,
+            otherAircraft,
+          },
+          targetAircraftOptions: aircraftOptions,
+        });
+        (result.unmatched || []).forEach((row) => {
+          allUnmatched.push({
+            ...row,
+            targetAirportId: targetId,
+          });
+        });
+      });
+      setUnmatchedAircraft(allUnmatched);
+      setCopiedBanner(
+        `Copied Annex B picks to ${targets.length} airport(s). Review each airport.`,
+      );
+    } else if (copySourceId != null && activeAirportId != null) {
+      const result = copyAnnexBSelectionsBetweenAirports({
+        sourceAirportId: copySourceId,
+        targetAirportId: activeAirportId,
+        sourceFormData: formData,
+        targetFormData: formData,
+        targetAircraftOptions: aircraftOptions,
+      });
+      const next = result.copied || {};
+      if (Array.isArray(next.selectedAircraftIds)) {
+        setSelectedAircraftIds(next.selectedAircraftIds.map(String));
+      }
+      if (Array.isArray(next.selectedAdditionalChargeIds)) {
+        setSelectedAdditionalChargeIds(
+          next.selectedAdditionalChargeIds.map(String),
+        );
+      }
+      if (next.otherAircraft) {
+        setOtherAircraft({
+          name: next.otherAircraft.name || "",
+          region: next.otherAircraft.region || "",
+          mtow: next.otherAircraft.mtow || "",
+          limit: next.otherAircraft.limit || "",
+        });
+      }
+      setUnmatchedAircraft(result.unmatched || []);
+      setCopiedBanner(
+        `Copied from ${airportChipLabel(
+          otherAirports.find(
+            (a) => String(a.airport_id) === String(copySourceId),
+          ),
+        )} — please still review.`,
+      );
+    }
+    setCopyDialogVisible(false);
+  };
+
   return (
     <>
+      {copiedBanner && (
+        <div className="alert alert-warning py-2 d-flex justify-content-between align-items-center gap-2">
+          <span>{copiedBanner}</span>
+          <Button
+            label="Dismiss"
+            text
+            size="small"
+            onClick={() => setCopiedBanner(null)}
+          />
+        </div>
+      )}
+      {unmatchedAircraft.length > 0 && (
+        <div className="alert alert-info py-2">
+          <strong>Unmatched aircraft after copy:</strong>
+          <ul className="mb-0 mt-1">
+            {unmatchedAircraft.map((row, i) => (
+              <li key={`unmatched-${i}`}>
+                {row.Aircraft_name ||
+                  row.Aircraft_model ||
+                  row.Category_name ||
+                  row.selected_aircraft_id ||
+                  "Aircraft"}
+                {row.targetAirportId
+                  ? ` → airport ${row.targetAirportId}`
+                  : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {showCopyTools && (
+        <div className="d-flex flex-wrap gap-2 mb-2">
+          <Button
+            label="Copy to other airports"
+            icon="pi pi-copy"
+            size="small"
+            outlined
+            onClick={() => {
+              setCopyMode("to");
+              setCopyTargets(otherAirports.map((a) => a.airport_id));
+              setCopyDialogVisible(true);
+            }}
+          />
+          <Button
+            label="Copy from a filled SGHA"
+            icon="pi pi-download"
+            size="small"
+            outlined
+            onClick={() => {
+              setCopyMode("from");
+              setCopySourceId(otherAirports[0]?.airport_id || null);
+              setCopyDialogVisible(true);
+            }}
+          />
+        </div>
+      )}
+      <Dialog
+        header={
+          copyMode === "to"
+            ? "Copy Annex B to airports"
+            : "Copy Annex B from airport"
+        }
+        visible={copyDialogVisible}
+        style={{ width: "min(480px, 95vw)" }}
+        onHide={() => setCopyDialogVisible(false)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button
+              label="Cancel"
+              outlined
+              severity="secondary"
+              onClick={() => setCopyDialogVisible(false)}
+            />
+            <Button label="Copy" severity="warning" onClick={applyAnnexBCopy} />
+          </div>
+        }
+      >
+        {copyMode === "to" ? (
+          <MultiSelect
+            value={copyTargets}
+            options={otherAirports.map((a) => ({
+              label: airportChipLabel(a),
+              value: a.airport_id,
+            }))}
+            onChange={(e) => setCopyTargets(e.value || [])}
+            placeholder="Select airports"
+            className="w-100"
+            display="chip"
+          />
+        ) : (
+          <select
+            className="form-select"
+            value={copySourceId ?? ""}
+            onChange={(e) => setCopySourceId(e.target.value || null)}
+          >
+            {otherAirports.map((a) => (
+              <option key={a.airport_id} value={a.airport_id}>
+                {airportChipLabel(a)}
+              </option>
+            ))}
+          </select>
+        )}
+      </Dialog>
       <div
         className="d-flex justify-content-center align-items-center flex-column gap-2 mb-2 p-3 sticky-top"
         style={{ background: "#f6e9f7", borderRadius: "10px" }}
@@ -2369,203 +2665,216 @@ const Sgha_annexB = ({
           </AccordionTab>
           <AccordionTab header="Charges">
             <div>
-              {/* Steps header only when we have template data — no fallback sections */}
-              {items.length > 0 && (
-                <div className="steps-scroll overflow-x-auto" ref={stepsRef}>
-                  <Steps
-                    model={items}
-                    activeIndex={activeIndex}
-                    readOnly={false}
-                  />
+              {loadingTemplate ? (
+                <div className="text-center p-4">
+                  <p>Loading template data...</p>
+                </div>
+              ) : items.length > 0 ? (
+                <AgreementSectionPager
+                  pages={items}
+                  pageIndex={activeIndex}
+                  maxUnlockedIndex={annexBPager.maxUnlocked}
+                  docLabel="Annex B"
+                  layout="sidebar"
+                  showFooterNav={false}
+                  onSelect={(index) => annexBPager.goTo(index)}
+                >
+                  <div className="p-2 rounded">
+                    {parsedSections.map(
+                      (section, sectionIndex) =>
+                        sectionIndex === activeIndex && (
+                          <div key={section.id || sectionIndex}>
+                            {section.headingNo && (
+                              <h6>
+                                {/^\d{1,2}$/.test(
+                                  String(section.headingNo).trim(),
+                                ) ? (
+                                  <>
+                                    <span className="me-2">
+                                      Paragraph {section.headingNo}:
+                                    </span>
+                                    <b>{section.heading}</b>
+                                  </>
+                                ) : (
+                                  <>
+                                    <span className="me-2">
+                                      {section.headingNo}
+                                    </span>
+                                    <b>{section.heading}</b>
+                                  </>
+                                )}
+                              </h6>
+                            )}
+                            {!section.headingNo && section.heading && (
+                              <h6>
+                                <b>{section.heading}</b>
+                              </h6>
+                            )}
+                            <hr />
+                            {section.editor &&
+                              section.editor.value &&
+                              (() => {
+                                const hasAnyVar = hasAnyVariable(
+                                  section.editor.value,
+                                );
+                                if (hasAnyVar) {
+                                  const parts = splitByVariables(
+                                    section.editor.value,
+                                  );
+                                  return (
+                                    <div className="mt-4">
+                                      {parts.map((partObj, partIndex) => (
+                                        <React.Fragment key={partIndex}>
+                                          {partObj.needsAnnexTable &&
+                                            renderAnnexASelectionTable()}
+                                          {partObj.needsAircraftTable &&
+                                            renderAircraftOptionsTable()}
+                                          {partObj.needsAdditionalChargesTable &&
+                                            renderAdditionalChargesTable()}
+                                          {partObj.needsVariableTable &&
+                                            partObj.variableName && (
+                                              <Table
+                                                bordered
+                                                size="sm"
+                                                className="mb-3 mt-2"
+                                              >
+                                                <thead>
+                                                  <tr>
+                                                    <th
+                                                      style={{ width: "200px" }}
+                                                    >
+                                                      Variable
+                                                    </th>
+                                                    <th>Value</th>
+                                                  </tr>
+                                                </thead>
+                                                <tbody>
+                                                  <tr>
+                                                    <td>
+                                                      {partObj.variableName.replace(
+                                                        /_/g,
+                                                        " ",
+                                                      )}
+                                                    </td>
+                                                    <td>
+                                                      {isClientNameVariable(
+                                                        partObj.variableName,
+                                                      ) ? (
+                                                        <span
+                                                          className="border-bottom d-inline-block"
+                                                          style={{
+                                                            minWidth: "200px",
+                                                          }}
+                                                          title="This name cannot be changed"
+                                                        >
+                                                          {clientCompanyName ||
+                                                            "—"}
+                                                          <i
+                                                            className="pi pi-lock text-muted ms-2"
+                                                            style={{
+                                                              fontSize: "12px",
+                                                            }}
+                                                          />
+                                                        </span>
+                                                      ) : (
+                                                        <span
+                                                          className="border-bottom d-inline-block"
+                                                          style={{
+                                                            minWidth: "200px",
+                                                          }}
+                                                        >
+                                                          ________________
+                                                        </span>
+                                                      )}
+                                                    </td>
+                                                  </tr>
+                                                </tbody>
+                                              </Table>
+                                            )}
+                                          {partObj.content &&
+                                            partObj.content.trim() && (
+                                              <AgreementBodyHtml
+                                                content={partObj.content}
+                                              />
+                                            )}
+                                        </React.Fragment>
+                                      ))}
+                                    </div>
+                                  );
+                                }
+                                return (
+                                  <AgreementBodyHtml
+                                    content={replaceVariablesWithUnderscores(
+                                      section.editor.value,
+                                    )}
+                                    className="mt-4 sgha-doc-html"
+                                  />
+                                );
+                              })()}
+                            {!section.editor && (
+                              <p className="mt-4 text-muted">
+                                No content available for this section.
+                              </p>
+                            )}
+                            <ProposeCustomClause
+                              airportId={resolvedAirportId}
+                              part={CLAUSE_PARTS.annexB}
+                              anchorSectionKey={String(
+                                section.headingNo || section.id || activeIndex + 1,
+                              )}
+                              onChange={onSectionCursorChange}
+                            />
+                          </div>
+                        ),
+                    )}
+                  </div>
+                </AgreementSectionPager>
+              ) : (
+                <div className="p-4 text-center text-muted">
+                  <p className="mb-0">
+                    No template content available for the selected template
+                    (Year {agreementYear}
+                    {templateName ? ` – ${templateName}` : ""}).
+                  </p>
+                  <p className="small mt-2 mb-0">
+                    Annex B data is loaded only from the template you selected
+                    on the previous step.
+                  </p>
                 </div>
               )}
 
-              {/* Step Content */}
-              <div className="p-4 mt-4 rounded">
-                {loadingTemplate ? (
-                  <div className="text-center p-4">
-                    <p>Loading template data...</p>
-                  </div>
-                ) : parsedSections.length > 0 ? (
-                  // Dynamic content from template
-                  parsedSections.map(
-                    (section, sectionIndex) =>
-                      sectionIndex === activeIndex && (
-                        <div key={section.id || sectionIndex}>
-                          {section.headingNo && (
-                            <h6>
-                              {/^\d{1,2}$/.test(String(section.headingNo).trim()) ? (
-                                <>
-                                  <span className="me-2">
-                                    Paragraph {section.headingNo}:
-                                  </span>
-                                  <b>{section.heading}</b>
-                                </>
-                              ) : (
-                                <>
-                                  <span className="me-2">
-                                    {section.headingNo}
-                                  </span>
-                                  <b>{section.heading}</b>
-                                </>
-                              )}
-                            </h6>
-                          )}
-                          {!section.headingNo && section.heading && (
-                            <h6>
-                              <b>{section.heading}</b>
-                            </h6>
-                          )}
-                          <hr />
-                          {section.editor &&
-                            section.editor.value &&
-                            (() => {
-                              const hasAnyVar = hasAnyVariable(
-                                section.editor.value,
-                              );
-                              if (hasAnyVar) {
-                                const parts = splitByVariables(
-                                  section.editor.value,
-                                );
-                                return (
-                                  <div className="mt-4">
-                                    {parts.map((partObj, partIndex) => (
-                                      <React.Fragment key={partIndex}>
-                                        {partObj.needsAnnexTable &&
-                                          renderAnnexASelectionTable()}
-                                        {partObj.needsAircraftTable &&
-                                          renderAircraftOptionsTable()}
-                                        {partObj.needsAdditionalChargesTable &&
-                                          renderAdditionalChargesTable()}
-                                        {partObj.needsVariableTable &&
-                                          partObj.variableName && (
-                                            <Table
-                                              bordered
-                                              size="sm"
-                                              className="mb-3 mt-2"
-                                            >
-                                              <thead>
-                                                <tr>
-                                                  <th
-                                                    style={{ width: "200px" }}
-                                                  >
-                                                    Variable
-                                                  </th>
-                                                  <th>Value</th>
-                                                </tr>
-                                              </thead>
-                                              <tbody>
-                                                <tr>
-                                                  <td>
-                                                    {partObj.variableName.replace(
-                                                      /_/g,
-                                                      " ",
-                                                    )}
-                                                  </td>
-                                                  <td>
-                                                    {isClientNameVariable(
-                                                      partObj.variableName,
-                                                    ) ? (
-                                                      <span
-                                                        className="border-bottom d-inline-block"
-                                                        style={{
-                                                          minWidth: "200px",
-                                                        }}
-                                                        title="This name cannot be changed"
-                                                      >
-                                                        {clientCompanyName ||
-                                                          "—"}
-                                                        <i
-                                                          className="pi pi-lock text-muted ms-2"
-                                                          style={{
-                                                            fontSize: "12px",
-                                                          }}
-                                                        />
-                                                      </span>
-                                                    ) : (
-                                                      <span
-                                                        className="border-bottom d-inline-block"
-                                                        style={{
-                                                          minWidth: "200px",
-                                                        }}
-                                                      >
-                                                        ________________
-                                                      </span>
-                                                    )}
-                                                  </td>
-                                                </tr>
-                                              </tbody>
-                                            </Table>
-                                          )}
-                                        {partObj.content && partObj.content.trim() && (
-                                          <AgreementBodyHtml content={partObj.content} />
-                                        )}
-                                      </React.Fragment>
-                                    ))}
-                                  </div>
-                                );
-                              }
-                              return (
-                                <AgreementBodyHtml
-                                  content={replaceVariablesWithUnderscores(
-                                    section.editor.value,
-                                  )}
-                                  className="mt-4 sgha-doc-html"
-                                />
-                              );
-                            })()}
-                          {!section.editor && (
-                            <p className="mt-4 text-muted">
-                              No content available for this section.
-                            </p>
-                          )}
-                        </div>
-                      ),
-                  )
-                ) : (
-                  // Content comes only from the selected template; no static fallback
-                  <div className="p-4 text-center text-muted">
-                    <p className="mb-0">
-                      No template content available for the selected template
-                      (Year {agreementYear}
-                      {templateName ? ` – ${templateName}` : ""}).
-                    </p>
-                    <p className="small mt-2 mb-0">
-                      Annex B data is loaded only from the template you selected
-                      on the previous step.
-                    </p>
-                  </div>
-                )}
-              </div>
-
               {/* Navigation buttons */}
               <div className="d-flex justify-content-end gap-3 mt-4">
-                {/* Hide Previous on first step */}
                 {activeIndex > 0 ? (
                   <Button
                     icon="pi pi-arrow-left"
-                    onClick={() => setActiveIndex((prev) => prev - 1)}
+                    onClick={() => annexBPager.prev()}
                     className="py-2"
                     severity="warning"
                   />
                 ) : (
-                  <span /> // keeps spacing consistent
+                  <span />
                 )}
 
-                {/* Next/Finish button */}
                 <Button
                   label={
                     items.length === 0 || activeIndex === items.length - 1
                       ? isSubmitting
-                        ? "Submitting..."
-                        : "Submit"
+                        ? multiMode
+                          ? "Saving..."
+                          : "Submitting..."
+                        : multiMode
+                          ? "Finish this airport"
+                          : "Submit"
                       : ""
                   }
                   icon={
                     items.length === 0 || activeIndex === items.length - 1
                       ? isSubmitting
                         ? "pi pi-spin pi-spinner"
-                        : "pi pi-send"
+                        : multiMode
+                          ? "pi pi-check"
+                          : "pi pi-send"
                       : "pi pi-arrow-right"
                   }
                   iconPos="right"

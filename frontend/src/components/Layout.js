@@ -5,12 +5,14 @@ import '../assets/css/sidebar_header.css';
 import { Container } from 'react-bootstrap';
 import { useAuth } from '../context/AuthContext';
 import api from '../api/axios';
-import { buildClientMenu } from '../utils/clientWorkspace';
+import { getSghaDraftCount } from '../api/sghaDrafts';
+import { buildClientMenu, CLIENT_ROUTES } from '../utils/clientWorkspace';
 import { buildEmployeeMenu } from '../utils/employeeWorkspace';
 const Layout = ({ children }) => {
   const { roleId, role } = useAuth();
   const [pages, setPages] = useState([]);
   const [pagesLoading, setPagesLoading] = useState(true);
+  const [draftCount, setDraftCount] = useState(0);
   
   useEffect(() => {
     const fetchPages = async () => {
@@ -49,11 +51,44 @@ const Layout = ({ children }) => {
 
     fetchPages();
   }, [roleId, role]);
+
+  useEffect(() => {
+    if (role !== 'Client' || !roleId) {
+      setDraftCount(0);
+      return undefined;
+    }
+    let cancelled = false;
+    const loadCount = async () => {
+      try {
+        const count = await getSghaDraftCount();
+        if (!cancelled) setDraftCount(count);
+      } catch (e) {
+        if (!cancelled) setDraftCount(0);
+      }
+    };
+    loadCount();
+    const onFocus = () => loadCount();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [role, roleId]);
+
+  const pagesWithBadges =
+    role === 'Client' && draftCount > 0
+      ? pages.map((page) =>
+          page.path === CLIENT_ROUTES.drafts
+            ? { ...page, badge: draftCount }
+            : page,
+        )
+      : pages;
+
   return (
     <div className="app-shell">
       <Header />
       <div className="app-shell-body">
-        <Sidebar_right pages={pages}/>
+        <Sidebar_right pages={pagesWithBadges}/>
         <main className="app-shell-main">
           <Container fluid className="position-relative p-0 h-100 d-flex flex-column">
             {children}

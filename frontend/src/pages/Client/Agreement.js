@@ -8,6 +8,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Col, Row } from "react-bootstrap";
 import { useNavigate, useLocation } from "react-router-dom";
 import api from '../../api/axios';
+import { markSghaDraftSubmitted } from '../../api/sghaDrafts';
 import {
   ClientBreadcrumbs,
   ClientFlowStepper,
@@ -17,12 +18,25 @@ import {
 import Sgha_annexA from '../../components/Sgha_annexA';
 import Sgha_annexB from '../../components/Sgha_annexB';
 import Sgha_mainagreemment from '../../components/Sgha_mainagreemment';
+import { useAuth } from '../../context/AuthContext';
+import useSghaDraftAutosave from '../../hooks/useSghaDraftAutosave';
 import {
+  activateAnnexAAirportState,
+  airportChipLabel,
+  clearClientDraft,
+  formatDraftRelativeTime,
+  getAgreementProgress,
+  getAirportAgreementProgress,
   getSelectedAirportLabel,
+  getServerDraftId,
   hasClientDraft,
   loadClientDraft,
+  readAnnexAStates,
   saveClientDraft,
+  sliceAnnexAAirportState,
+  upsertAirportAgreementProgress,
 } from '../../utils/clientWorkspace';
+import { submitSghaForAirports } from '../../utils/sghaAirportSubmit';
 import {
   resolveCheckboxServiceFlags,
   walkAgreementListTree,
@@ -31,10 +45,46 @@ import {
   ANNEX_A_FROM_SUBMISSION_KEY,
   annexAClauseKey,
 } from '../../utils/annexASelection';
+import {
+  hasVisitedAllDocSections,
+  SECTION_DOC_KEYS,
+} from '../../utils/agreementSectionProgress';
+import { listActiveAirportClauses } from '../../utils/customClauses';
+
+const ProgressDots = ({ progress, hasAnnexA }) => {
+  const docs = hasAnnexA
+    ? [
+        { key: "main", done: !!progress.main },
+        { key: "annexA", done: !!progress.annexA },
+        { key: "annexB", done: !!progress.annexB },
+      ]
+    : [
+        { key: "main", done: !!progress.main },
+        { key: "annexB", done: !!progress.annexB },
+      ];
+  return (
+    <span className="d-inline-flex align-items-center gap-1 ms-1" aria-hidden>
+      {docs.map((d) => (
+        <span
+          key={d.key}
+          title={d.key}
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            display: "inline-block",
+            background: d.done ? "#198754" : "#ced4da",
+          }}
+        />
+      ))}
+    </span>
+  );
+};
 
 const Agreement = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { userId, username } = useAuth();
   const initialDraft = (() => {
     if (location.state?.selectedCities?.length) {
       return {
@@ -43,6 +93,7 @@ const Agreement = () => {
         templateYear: location.state.templateYear,
         templateName: location.state.templateName,
         agreementIndex: 0,
+        activeAirportId: location.state.selectedCities[0]?.airport_id,
       };
     }
     return loadClientDraft() || {};
@@ -51,6 +102,14 @@ const Agreement = () => {
   const [selectedCities] = useState(initialDraft.selectedCities || []);
   const [formData] = useState(initialDraft.formData || {});
   const [missingContext] = useState(!hasClientDraft({ selectedCities: initialDraft.selectedCities }));
+  const isMultiAirport = selectedCities.length > 1;
+  const [activeAirportId, setActiveAirportId] = useState(
+    initialDraft.activeAirportId || selectedCities[0]?.airport_id || null,
+  );
+  const [progressTick, setProgressTick] = useState(0);
+  const [showReview, setShowReview] = useState(false);
+  const [submittingAirports, setSubmittingAirports] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
   // Template year: from navigation state (Add New SGHA) then sessionStorage then default
   const templateYear = (() => {
@@ -99,7 +158,15 @@ const Agreement = () => {
 
   console.log('[Agreement] templateYear:', templateYear, '| templateName:', templateName ?? '(null)');
 
-  const airportLabel = getSelectedAirportLabel(selectedCities) || "Selected airport";
+  const activeAirport =
+    selectedCities.find((c) => String(c.airport_id) === String(activeAirportId)) ||
+    selectedCities[0] ||
+    null;
+  const scopedCities = activeAirport ? [activeAirport] : selectedCities;
+  const airportLabel =
+    getSelectedAirportLabel(scopedCities) ||
+    airportChipLabel(activeAirport) ||
+    "Selected airport";
   const DOC_MAIN = 0;
   const DOC_ANNEX_A = 1;
   const DOC_ANNEX_B = 2;
@@ -114,10 +181,56 @@ const Agreement = () => {
     const [templateData, setTemplateData] = useState(null);
     const [loadingTemplate, setLoadingTemplate] = useState(false);
     const [hasAnnexA, setHasAnnexA] = useState(true);
+    const [savingExit, setSavingExit] = useState(false);
+    const [sectionGateMessage, setSectionGateMessage] = useState("");
 
     const [activeIndex, setActiveIndex] = useState(
       Number.isInteger(initialDraft.agreementIndex) ? initialDraft.agreementIndex : 0
     );
+
+  const refreshProgress = () => setProgressTick((n) => n + 1);
+
+  const markDocComplete = (docKey) => {
+    if (!activeAirportId) return;
+    const prev = getAirportAgreementProgress(activeAirportId);
+    const patch = { [docKey]: true };
+    // Only mark ready when required docs are actually done (do not auto-backfill Main/A).
+    const nextMain = docKey === "main" ? true : !!prev.main;
+    const nextAnnexA =
+      docKey === "annexA" ? true : !hasAnnexA ? true : !!prev.annexA;
+    const nextAnnexB = docKey === "annexB" ? true : !!prev.annexB;
+    if (nextMain && nextAnnexA && nextAnnexB) {
+      patch.ready = true;
+      if (!hasAnnexA) patch.annexA = true;
+    }
+    upsertAirportAgreementProgress(activeAirportId, patch);
+    refreshProgress();
+  };
+
+  const switchAirport = (airportId) => {
+    if (airportId == null || String(airportId) === String(activeAirportId)) return;
+    if (activeAirportId != null) {
+      activateAnnexAAirportState(activeAirportId);
+    }
+    activateAnnexAAirportState(airportId);
+    setActiveAirportId(airportId);
+    setShowReview(false);
+    setActiveIndex(DOC_MAIN);
+    saveClientDraft({ activeAirportId: airportId });
+  };
+
+  useEffect(() => {
+    // Ensure every selected airport has its own Annex A bucket before multi submit.
+    selectedCities.forEach((city) => {
+      if (city?.airport_id != null) {
+        activateAnnexAAirportState(city.airport_id);
+      }
+    });
+    if (activeAirportId != null) {
+      activateAnnexAAirportState(activeAirportId);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
     const annexAQueryParams =
       templateName != null && String(templateName).trim() !== ""
@@ -168,18 +281,41 @@ const Agreement = () => {
       }
     }, [missingContext, navigate]);
 
+    const agreementDraftPartial = {
+      selectedCities,
+      formData,
+      templateYear,
+      templateName,
+      wizardStep: 2,
+      stage: showReview ? "agreement-review" : "agreement",
+      agreementIndex: activeIndex,
+      activeAirportId,
+      agreementProgress: getAgreementProgress(),
+    };
+
     useEffect(() => {
       if (!selectedCities.length) return;
-      saveClientDraft({
-        selectedCities,
-        formData,
-        templateYear,
-        templateName,
-        wizardStep: 2,
-        stage: "agreement",
-        agreementIndex: activeIndex,
+      saveClientDraft(agreementDraftPartial);
+    }, [selectedCities, formData, templateYear, templateName, activeIndex, activeAirportId, showReview, progressTick]);
+
+    const { status: draftSaveStatus, lastSavedAt, flush: flushDraft } =
+      useSghaDraftAutosave({
+        enabled: selectedCities.length > 0 && !missingContext,
+        deps: [selectedCities, formData, templateYear, templateName, activeIndex, activeAirportId, showReview, progressTick],
+        partial: agreementDraftPartial,
       });
-    }, [selectedCities, formData, templateYear, templateName, activeIndex]);
+
+    const handleSaveAndExit = async () => {
+      setSavingExit(true);
+      try {
+        saveClientDraft(agreementDraftPartial);
+        await flushDraft(agreementDraftPartial);
+        navigate(CLIENT_ROUTES.drafts);
+      } finally {
+        setSavingExit(false);
+      }
+    };
+
     useEffect(() => {
         if (templateYear >= 2000 && templateYear <= 2100) {
             try {
@@ -300,20 +436,17 @@ const Agreement = () => {
         }
     };
 
-    // Function to format Annex A summary from localStorage and template data
+    // Function to format Annex A summary from per-airport localStorage + template data
     const getAnnexASummary = () => {
-        console.log('[Summary] getAnnexASummary called');
-        const savedStates = localStorage.getItem('sgha_annex_a_states');
-        console.log('[Summary] Raw localStorage value:', savedStates);
-        console.log('[Summary] Saved states from localStorage:', savedStates ? 'exists' : 'not found');
-        
-        if (!savedStates) {
+        console.log('[Summary] getAnnexASummary called for airport', activeAirportId);
+        const root = readAnnexAStates();
+        if (!root || !Object.keys(root).length) {
             console.log('[Summary] No saved states, returning empty');
             return { serviceTypes: [], sections: [] };
         }
 
         try {
-            const states = JSON.parse(savedStates);
+            const states = sliceAnnexAAirportState(root, activeAirportId);
             console.log('[Summary] Parsed states:', {
                 hasServiceTypes: !!states.serviceTypes,
                 serviceTypes: states.serviceTypes,
@@ -889,13 +1022,51 @@ const Agreement = () => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [showAnnexASummary, templateData, loadingTemplate]);
 
+    const canOpenDoc = (index) => {
+        // Always allow revisiting earlier / current docs.
+        if (index <= activeIndex) return true;
+        const mainDone =
+            !!getAirportAgreementProgress(activeAirportId).main ||
+            hasVisitedAllDocSections(activeAirportId, SECTION_DOC_KEYS.main);
+        if (index === DOC_ANNEX_A) return mainDone;
+        if (index === DOC_ANNEX_B) {
+            if (!mainDone) return false;
+            if (!hasAnnexA) return true;
+            return (
+                !!getAirportAgreementProgress(activeAirportId).annexA ||
+                hasVisitedAllDocSections(activeAirportId, SECTION_DOC_KEYS.annexA)
+            );
+        }
+        return true;
+    };
+
     const handleClick = (index) => {
         if (!hasAnnexA && index === DOC_ANNEX_A) {
+            if (!canOpenDoc(DOC_ANNEX_B)) {
+                setSectionGateMessage(
+                    "Finish every Main Agreement article (Next section) before opening Annex B.",
+                );
+                return;
+            }
             setActiveIndex(DOC_ANNEX_B);
+            return;
+        }
+        if (!canOpenDoc(index)) {
+            setSectionGateMessage(
+                index === DOC_ANNEX_A
+                    ? "Finish every Main Agreement article before opening Annex A."
+                    : "Finish prior document sections before opening Annex B.",
+            );
             return;
         }
         // If clicking on Annex B from Annex A, show summary
         if (hasAnnexA && index === DOC_ANNEX_B && activeIndex === DOC_ANNEX_A) {
+            if (!hasVisitedAllDocSections(activeAirportId, SECTION_DOC_KEYS.annexA)) {
+                setSectionGateMessage(
+                    "Finish every Annex A subsection (Next section) before continuing.",
+                );
+                return;
+            }
             setPendingIndex(index);
             setShowAnnexASummary(true);
         } else {
@@ -905,11 +1076,24 @@ const Agreement = () => {
 
     const handleNext = () => {
         if (hasAnnexA && activeIndex === DOC_ANNEX_A) {
+            if (!hasVisitedAllDocSections(activeAirportId, SECTION_DOC_KEYS.annexA)) {
+                setSectionGateMessage(
+                    "Finish every Annex A subsection (use Next section) before continuing to Annex B.",
+                );
+                return;
+            }
             setPendingIndex(DOC_ANNEX_B);
             setShowAnnexASummary(true);
             return;
         }
         if (activeIndex === DOC_MAIN) {
+            if (!hasVisitedAllDocSections(activeAirportId, SECTION_DOC_KEYS.main)) {
+                setSectionGateMessage(
+                    "Finish every Main Agreement article (use Next section) before continuing.",
+                );
+                return;
+            }
+            markDocComplete("main");
             setActiveIndex(hasAnnexA ? DOC_ANNEX_A : DOC_ANNEX_B);
             return;
         }
@@ -925,10 +1109,92 @@ const Agreement = () => {
     };
 
     const handleConfirmSummary = () => {
+        markDocComplete("annexA");
         setShowAnnexASummary(false);
         if (pendingIndex !== null) {
             setActiveIndex(pendingIndex);
             setPendingIndex(null);
+        }
+    };
+
+    const handleAirportAnnexBComplete = () => {
+        markDocComplete("annexB");
+        if (!isMultiAirport) return;
+        const draft = loadClientDraft();
+        const nextIncomplete = selectedCities.find((c) => {
+            if (String(c.airport_id) === String(activeAirportId)) return false;
+            return !getAirportAgreementProgress(c.airport_id, draft).ready;
+        });
+        if (nextIncomplete) {
+            switchAirport(nextIncomplete.airport_id);
+            return;
+        }
+        setShowReview(true);
+    };
+
+    const runSubmitAirports = async (airportsToSubmit) => {
+        setSubmittingAirports(true);
+        setSubmitError("");
+        try {
+            const results = await submitSghaForAirports(airportsToSubmit, {
+                formData,
+                userId,
+                username,
+                agreementYear: templateYear,
+                annexATemplateContent: templateData,
+                // Prefer create for multi-airport; single-edit id is only for amend flows.
+                editingSubmissionId: isMultiAirport
+                  ? null
+                  : undefined,
+            });
+            const failed = results.filter((r) => !r.ok);
+            results.filter((r) => r.ok).forEach((r) => {
+                upsertAirportAgreementProgress(r.airportId, {
+                    submitted: true,
+                    submissionId: r.submissionId,
+                    ready: true,
+                    main: true,
+                    annexA: true,
+                    annexB: true,
+                });
+            });
+            refreshProgress();
+            if (failed.length && failed.length === results.length) {
+                setSubmitError(failed[0].message || "Submit failed");
+                return;
+            }
+            const allSubmitted = selectedCities.every(
+                (c) => getAirportAgreementProgress(c.airport_id).submitted,
+            );
+            const submittedThisBatch =
+                airportsToSubmit.length === selectedCities.length &&
+                failed.length === 0;
+            if (!isMultiAirport || allSubmitted || submittedThisBatch) {
+                const draftId = getServerDraftId(loadClientDraft());
+                if (draftId) {
+                    try {
+                        await markSghaDraftSubmitted(draftId);
+                    } catch (e) {
+                        console.warn("mark draft submitted failed", e);
+                    }
+                }
+                clearClientDraft({ clearAnnexA: true });
+                navigate(CLIENT_ROUTES.submissions, {
+                    replace: true,
+                    state: {
+                        justSubmitted: true,
+                        highlightSubmissionId: results.find((r) => r.ok)?.submissionId || null,
+                    },
+                });
+            } else if (failed.length) {
+                setSubmitError(
+                    `${failed.length} airport(s) failed. Fix and retry those rows.`,
+                );
+            }
+        } catch (e) {
+            setSubmitError(e?.response?.data?.message || e?.message || "Submit failed");
+        } finally {
+            setSubmittingAirports(false);
         }
     };
 
@@ -958,11 +1224,171 @@ const Agreement = () => {
                 </Col>
             </Row>
             <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-                <span className="client-airport-chip">
-                    <i className="pi pi-map-marker" />
-                    {airportLabel}
-                </span>
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                    {!isMultiAirport ? (
+                        <span className="client-airport-chip">
+                            <i className="pi pi-map-marker" />
+                            {airportLabel}
+                        </span>
+                    ) : (
+                        selectedCities.map((airport) => {
+                            const prog = getAirportAgreementProgress(airport.airport_id);
+                            const active =
+                                String(airport.airport_id) === String(activeAirportId);
+                            return (
+                                <button
+                                    key={airport.airport_id}
+                                    type="button"
+                                    className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+                                      active ? "btn-warning" : "btn-outline-secondary"
+                                    }`}
+                                    onClick={() => switchAirport(airport.airport_id)}
+                                >
+                                    <i className={`pi ${prog.ready ? "pi-check" : "pi-map-marker"}`} />
+                                    {airportChipLabel(airport)}
+                                    <ProgressDots progress={prog} hasAnnexA={hasAnnexA} />
+                                </button>
+                            );
+                        })
+                    )}
+                    {isMultiAirport && (
+                        <Button
+                            type="button"
+                            size="small"
+                            outlined
+                            severity={showReview ? "warning" : "secondary"}
+                            label="Review & submit"
+                            icon="pi pi-list"
+                            onClick={() => setShowReview(true)}
+                        />
+                    )}
+                </div>
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                    <span className="text-muted small">
+                        {draftSaveStatus === "saving" || savingExit
+                            ? "Saving draft…"
+                            : draftSaveStatus === "saved" && lastSavedAt
+                              ? `Draft autosaved ${formatDraftRelativeTime(lastSavedAt)}`
+                              : draftSaveStatus === "error"
+                                ? "Draft save failed"
+                                : null}
+                    </span>
+                    <Button
+                        label="Save and exit"
+                        icon="pi pi-save"
+                        outlined
+                        severity="secondary"
+                        className="py-2"
+                        loading={savingExit}
+                        onClick={handleSaveAndExit}
+                    />
+                </div>
             </div>
+
+            {showReview && isMultiAirport ? (
+                <div className="border rounded p-3 mb-3 bg-white">
+                    <h5 className="mb-2">Review & submit</h5>
+                    <p className="text-muted mb-3">
+                        Each airport becomes its own Pending submission. Submit all when every airport is ready, or submit one at a time.
+                    </p>
+                    {submitError && (
+                        <div className="alert alert-danger py-2">{submitError}</div>
+                    )}
+                    <div className="d-flex flex-column gap-2 mb-3">
+                        {selectedCities.map((airport) => {
+                            const prog = getAirportAgreementProgress(airport.airport_id);
+                            const ready = !!(prog.ready || (prog.main && prog.annexB && (!hasAnnexA || prog.annexA)));
+                            return (
+                                <div
+                                    key={`review-${airport.airport_id}`}
+                                    className="d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom pb-2"
+                                >
+                                    <div>
+                                        <strong>{airportChipLabel(airport)}</strong>
+                                        <ProgressDots progress={prog} hasAnnexA={hasAnnexA} />
+                                        <div className="text-muted small">
+                                            {prog.submitted
+                                                ? "Submitted"
+                                                : ready
+                                                  ? "Ready to submit"
+                                                  : "Not finished — open the airport tab to continue"}
+                                        </div>
+                                        {(() => {
+                                            const clauseCount = listActiveAirportClauses(
+                                              airport.airport_id,
+                                            ).length;
+                                            if (!clauseCount) return null;
+                                            return (
+                                              <div className="small mt-1">
+                                                Custom clauses: {clauseCount} · Awaiting admin
+                                              </div>
+                                            );
+                                        })()}
+                                    </div>
+                                    <div className="d-flex gap-2">
+                                        {!ready && !prog.submitted && (
+                                            <Button
+                                                label="Continue"
+                                                size="small"
+                                                outlined
+                                                onClick={() => switchAirport(airport.airport_id)}
+                                            />
+                                        )}
+                                        {ready && !prog.submitted && (
+                                            <Button
+                                                label="Submit"
+                                                size="small"
+                                                severity="warning"
+                                                loading={submittingAirports}
+                                                onClick={() => runSubmitAirports([airport])}
+                                            />
+                                        )}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    <div className="d-flex flex-wrap gap-2 justify-content-end">
+                        <Button
+                            label="Back to agreement"
+                            outlined
+                            severity="secondary"
+                            onClick={() => setShowReview(false)}
+                        />
+                        <Button
+                            label="Submit all ready"
+                            icon="pi pi-send"
+                            severity="warning"
+                            loading={submittingAirports}
+                            disabled={
+                                submittingAirports ||
+                                selectedCities.some((c) => {
+                                    const p = getAirportAgreementProgress(
+                                      c.airport_id,
+                                    );
+                                    return !p.ready && !p.submitted;
+                                }) ||
+                                selectedCities.every((c) =>
+                                    getAirportAgreementProgress(c.airport_id)
+                                      .submitted,
+                                )
+                            }
+                            onClick={() => {
+                                const readyCities = selectedCities.filter(
+                                  (c) => {
+                                    const p = getAirportAgreementProgress(
+                                      c.airport_id,
+                                    );
+                                    return !!p.ready && !p.submitted;
+                                  },
+                                );
+                                runSubmitAirports(readyCities);
+                            }}
+                        />
+                    </div>
+                </div>
+            ) : (
+            <>
             <ClientFlowStepper
                 steps={agreementSteps}
                 activeIndex={stepperIndex}
@@ -978,7 +1404,7 @@ const Agreement = () => {
                         }
                     >
                         <div className="mx-0 mt-0 documentPart">
-                            {/* Left Menu */}
+                            {/* Left Menu — forward docs locked until prior sections visited */}
                             <div className="side-div">
                                 <ul>
                                 <li>
@@ -994,9 +1420,22 @@ const Agreement = () => {
                                 <li>
                                     <a
                                     href="#!"
-                                    className={activeIndex === DOC_ANNEX_A ? "active" : ""}
-                                    onClick={() => handleClick(DOC_ANNEX_A)}
+                                    className={`${activeIndex === DOC_ANNEX_A ? "active" : ""} ${
+                                      !canOpenDoc(DOC_ANNEX_A) ? "text-muted" : ""
+                                    }`}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      handleClick(DOC_ANNEX_A);
+                                    }}
+                                    title={
+                                      !canOpenDoc(DOC_ANNEX_A)
+                                        ? "Locked until Main Agreement sections are finished"
+                                        : undefined
+                                    }
                                     >
+                                    {!canOpenDoc(DOC_ANNEX_A) ? (
+                                      <i className="pi pi-lock me-1" style={{ fontSize: 11 }} />
+                                    ) : null}
                                     Annex A
                                     </a>
                                 </li>
@@ -1004,9 +1443,22 @@ const Agreement = () => {
                                 <li>
                                     <a
                                     href="#!"
-                                    className={activeIndex === 2 ? "active" : ""}
-                                    onClick={() => handleClick(2)}
+                                    className={`${activeIndex === 2 ? "active" : ""} ${
+                                      !canOpenDoc(DOC_ANNEX_B) ? "text-muted" : ""
+                                    }`}
+                                    onClick={(e) => {
+                                      e.preventDefault();
+                                      handleClick(DOC_ANNEX_B);
+                                    }}
+                                    title={
+                                      !canOpenDoc(DOC_ANNEX_B)
+                                        ? "Locked until prior document sections are finished"
+                                        : undefined
+                                    }
                                     >
+                                    {!canOpenDoc(DOC_ANNEX_B) ? (
+                                      <i className="pi pi-lock me-1" style={{ fontSize: 11 }} />
+                                    ) : null}
                                     Annex B
                                     </a>
                                 </li>
@@ -1014,8 +1466,9 @@ const Agreement = () => {
                                 
                             </div>
 
-                            {/* Right Content */}
+                            {/* Right Content — fixed height; article body scrolls inside */}
                             <div className="main-div">
+                                <div className="main-div__scroll">
                                 <AnimatePresence mode="wait">
                                 {activeIndex === 0 && (
                                     <motion.div
@@ -1026,7 +1479,15 @@ const Agreement = () => {
                                     transition={{ duration: 0.4 }}
                                     className="content-box"
                                     >
-                                    <Sgha_mainagreemment templateYear={templateYear} templateName={templateName} selectedCities={selectedCities} formData={formData}/>
+                                    <Sgha_mainagreemment
+                                      key={`main-${activeAirportId}`}
+                                      templateYear={templateYear}
+                                      templateName={templateName}
+                                      selectedCities={scopedCities}
+                                      formData={formData}
+                                      airportId={activeAirportId}
+                                      onSectionCursorChange={refreshProgress}
+                                    />
 
                                     </motion.div>
                                 )}
@@ -1034,14 +1495,20 @@ const Agreement = () => {
 
                                 {hasAnnexA && activeIndex === DOC_ANNEX_A && (
                                     <motion.div
-                                    key="annex-a"
+                                    key={`annex-a-${activeAirportId}`}
                                     initial={{ x: 100, opacity: 0 }}
                                     animate={{ x: 0, opacity: 1 }}
                                     exit={{ x: -100, opacity: 0 }}
                                     transition={{ duration: 0.4 }}
                                     className="content-box"
                                     >
-                                    <Sgha_annexA templateYear={templateYear} templateName={templateName}/>
+                                    <Sgha_annexA
+                                      templateYear={templateYear}
+                                      templateName={templateName}
+                                      airportId={activeAirportId}
+                                      airports={selectedCities}
+                                      onSectionCursorChange={refreshProgress}
+                                    />
 
                                     </motion.div>
                                 )}
@@ -1050,21 +1517,32 @@ const Agreement = () => {
 
                                 {activeIndex === 2 && (
                                     <motion.div
-                                    key="annex-b"
+                                    key={`annex-b-${activeAirportId}`}
                                     initial={{ x: 100, opacity: 0 }}
                                     animate={{ x: 0, opacity: 1 }}
                                     exit={{ x: -100, opacity: 0 }}
                                     transition={{ duration: 0.4 }}
                                     className="content-box"
                                     >
-                                    <Sgha_annexB templateYear={templateYear} templateName={templateName} formData={formData} selectedCities={selectedCities}/>
+                                    <Sgha_annexB
+                                      templateYear={templateYear}
+                                      templateName={templateName}
+                                      formData={formData}
+                                      selectedCities={scopedCities}
+                                      airports={selectedCities}
+                                      airportId={activeAirportId}
+                                      multiMode={isMultiAirport}
+                                      onAirportComplete={handleAirportAnnexBComplete}
+                                      onSectionCursorChange={refreshProgress}
+                                    />
 
                                     </motion.div>
                                 )}
                                 </AnimatePresence>
+                                </div>
 
-                                {/* Navigation Buttons */}
-                                <div className="nav-buttons d-flex justify-content-end gap-2 mt-4">
+                                {/* Navigation Buttons stay pinned under the scroll pane */}
+                                <div className="nav-buttons d-flex justify-content-end gap-2">
                                     {activeIndex === 0 && (
                                         <Button
                                             onClick={goToNewSgha}
@@ -1116,11 +1594,30 @@ const Agreement = () => {
                     </TabPanel>
                 </TabView>
             </Row>
+            </>
+            )}
+            <Dialog
+                visible={!!sectionGateMessage}
+                onHide={() => setSectionGateMessage("")}
+                header="Finish this section first"
+                style={{ width: "28rem" }}
+                modal
+                footer={
+                    <Button
+                        label="OK"
+                        severity="warning"
+                        onClick={() => setSectionGateMessage("")}
+                        autoFocus
+                    />
+                }
+            >
+                <p className="mb-0">{sectionGateMessage}</p>
+            </Dialog>
             {/* Annex A Summary Dialog */}
             <Dialog
                 visible={showAnnexASummary}
                 onHide={handleCancelSummary}
-                header="Annex A Summary"
+                header={`Annex A Summary — ${airportLabel}`}
                 style={{ width: '80vw', maxWidth: '900px' }}
                 modal
                 className="annex-a-summary-dialog"

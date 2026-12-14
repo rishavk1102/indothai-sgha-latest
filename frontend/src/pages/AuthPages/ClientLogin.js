@@ -12,6 +12,7 @@ import CustomToast from '../../components/CustomToast'
 import axios from 'axios';
 import config from '../../config';
 import { useAuth } from '../../context/AuthContext';
+import { SHOW_DRAFT_RESUME_KEY } from '../../utils/clientWorkspace';
 const ClientLogin = () => {
 
   const toastRef = useRef(null);
@@ -51,8 +52,16 @@ const ClientLogin = () => {
 
       // Show success message
       showMessage('success', `Welcome ${response.data.name}`);
+      try {
+        sessionStorage.setItem(SHOW_DRAFT_RESUME_KEY, '1');
+      } catch (e) {
+        // ignore
+      }
       // ✅ Redirect after successful login
-      navigate('/dashboard/ClientDashboard', { replace: true });
+      navigate('/dashboard/ClientDashboard', {
+        replace: true,
+        state: { showDraftResume: true },
+      });
     } catch (error) {
       console.error('Error logging in:', error.response);
       showMessage('error', 'Invalid email or password');

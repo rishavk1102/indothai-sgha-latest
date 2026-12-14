@@ -71,6 +71,10 @@ const AgreedServicesCharges = () => {
    const [submissionVariables, setSubmissionVariables] = useState({}); // Map of submission_id to variables
    const [templateVariables, setTemplateVariables] = useState({}); // Map of submission_id to template variable names
    const [loadingVariables, setLoadingVariables] = useState({}); // Map of submission_id to loading state
+   const [dialogCustomClauses, setDialogCustomClauses] = useState([]);
+   const [clauseDrafts, setClauseDrafts] = useState({}); // clause_id -> { final_number, admin_body, decline_reason }
+   const [pendingClauseSubmissionIds, setPendingClauseSubmissionIds] = useState([]);
+   const [filterPendingClauses, setFilterPendingClauses] = useState(false);
    const isClosingRef = useRef(false); // Ref to track if we're intentionally closing
 
    const [commentVisible, setCommentVisible] = useState(false);
@@ -1189,6 +1193,8 @@ const AgreedServicesCharges = () => {
             setDialogVariables({});
             setDialogTemplateVariables([]);
             setLoadingDialogVariables(false);
+            setDialogCustomClauses([]);
+            setClauseDrafts({});
             setEffectiveStartDate(null);
             setEffectiveEndDate(null);
          }
@@ -1252,7 +1258,31 @@ const AgreedServicesCharges = () => {
          }
       };
 
+      const fetchCustomClauses = async () => {
+         try {
+            const res = await api.get(
+               `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses`,
+            );
+            const rows = res.data?.data || [];
+            setDialogCustomClauses(rows);
+            const drafts = {};
+            rows.forEach((c) => {
+               drafts[c.clause_id] = {
+                  final_number: c.final_number || "",
+                  admin_body: c.admin_body || c.body || "",
+                  decline_reason: c.decline_reason || "",
+               };
+            });
+            setClauseDrafts(drafts);
+         } catch (err) {
+            console.warn("custom clauses load failed:", err);
+            setDialogCustomClauses([]);
+            setClauseDrafts({});
+         }
+      };
+
       fetchDialogVariables();
+      fetchCustomClauses();
    }, [visible, selectedSubmission, statusOptions]);
 
    // Fetch template data when a row is expanded
@@ -1437,6 +1467,14 @@ const AgreedServicesCharges = () => {
                setStatusCounts(response.data.counts);
             }
          }
+         try {
+            const pendingRes = await api.get(
+              "/api/client/custom-clauses/pending-submissions",
+            );
+            setPendingClauseSubmissionIds(pendingRes.data?.data || []);
+         } catch (pendingErr) {
+            console.warn("pending custom clauses list failed:", pendingErr);
+         }
       } catch (error) {
          console.error('Error fetching submissions:', error);
          setSubmissions([]);
@@ -1574,6 +1612,16 @@ const AgreedServicesCharges = () => {
          console.log('[Status Update] Skipping Company\'s Pricing validation (no template variables)');
       }
 
+      const pendingClauses = (dialogCustomClauses || []).filter(
+         (c) => c.status === "pending",
+      );
+      if (selectedStatus.code === "Completed" && pendingClauses.length > 0) {
+         showWarn(
+            `Decide all custom clauses first (${pendingClauses.length} still pending).`,
+         );
+         return;
+      }
+
       try {
          // Format dates for API (YYYY-MM-DD format)
          const formatDateForAPI = (date) => {
@@ -1646,7 +1694,16 @@ const AgreedServicesCharges = () => {
    const renderTableContent = () => (
       <Card className='border-0 shadow-0 p-0'>
          <Card.Header className='border-0 shadow-0 pt-3 bg-white'>
-            <div className="d-flex align-items-center gap-1 justify-content-end filterDiv">
+            <div className="d-flex align-items-center gap-1 justify-content-end filterDiv flex-wrap">
+               <Button
+                  type="button"
+                  size="small"
+                  outlined={!filterPendingClauses}
+                  severity={filterPendingClauses ? "warning" : "secondary"}
+                  label="Custom clauses to review"
+                  className="me-2"
+                  onClick={() => setFilterPendingClauses((v) => !v)}
+               />
                <label className="me-2">Sort By</label>
                <Form.Select
                   aria-label="Sort Order"
@@ -1705,18 +1762,26 @@ const AgreedServicesCharges = () => {
                      <th className="col-service">Service Type</th>
                      <th className="col-price">Price</th>
                      <th className="col-submitted">Submission Time</th>
+                     <th className="col-clauses">Custom clauses</th>
                      <th className="col-actions">Status/Actions</th>
                   </tr>
                </thead>
                <tbody>
                   {filteredSubmissions.length === 0 ? (
                      <tr>
-                        <td colSpan="10" className="text-center py-4">
+                        <td colSpan="11" className="text-center py-4">
                            No submissions found
                         </td>
                      </tr>
                   ) : (
-                     filteredSubmissions.map((submission) => (
+                     (filterPendingClauses
+                        ? filteredSubmissions.filter((s) =>
+                             pendingClauseSubmissionIds.some(
+                               (id) => String(id) === String(s.submission_id),
+                             ),
+                          )
+                        : filteredSubmissions
+                     ).map((submission) => (
                         <React.Fragment key={submission.submission_id}>
                            <tr>
                               <td className="col-expand" data-label="">
@@ -1763,6 +1828,14 @@ const AgreedServicesCharges = () => {
                                  {submission.last_employee_edit_at && (
                                     <span className="d-block mt-1 text-muted">Employee: {formatDateTime(submission.last_employee_edit_at)}</span>
                                  )}
+                              </td>
+                              <td className="col-clauses small" data-label="Custom clauses">
+                                 {pendingClauseSubmissionIds.some(
+                                   (id) =>
+                                     String(id) === String(submission.submission_id),
+                                 )
+                                   ? "Custom clauses to review"
+                                   : "—"}
                               </td>
                               <td className="col-actions" data-label="Status/Actions">
                                  <div className="actions-cell">
@@ -2060,7 +2133,7 @@ const AgreedServicesCharges = () => {
 
          <Dialog
             visible={visible}
-            style={{ width: "500px", maxHeight: "80vh" }}
+            style={{ width: "560px", maxHeight: "85vh" }}
             onHide={closeDialog}
             dismissableMask={true}
             closable={true}
@@ -2107,6 +2180,160 @@ const AgreedServicesCharges = () => {
                   placeholder="Select effective end date"
                />
             </div>
+
+            {dialogCustomClauses.length > 0 && (
+               <div className="mb-4">
+                  <label className="mb-2 d-block fw-semibold">
+                     Custom clauses proposed by the client
+                  </label>
+                  <div className="small text-muted mb-2">
+                     {dialogCustomClauses.filter((c) => c.status === "approved").length} approved,{" "}
+                     {dialogCustomClauses.filter((c) => c.status === "declined").length} declined,{" "}
+                     {dialogCustomClauses.filter((c) => c.status === "pending").length} pending
+                  </div>
+                  <div style={{ maxHeight: 280, overflowY: "auto" }}>
+                     {dialogCustomClauses.map((clause) => {
+                        const draft = clauseDrafts[clause.clause_id] || {};
+                        return (
+                           <div
+                              key={clause.clause_id}
+                              className="border rounded p-2 mb-2"
+                           >
+                              <div className="fw-semibold">
+                                 {clause.client_temp_code}: {clause.title}{" "}
+                                 <Badge bg="secondary">{clause.part}</Badge>{" "}
+                                 <Badge
+                                    bg={
+                                       clause.status === "approved"
+                                          ? "success"
+                                          : clause.status === "declined"
+                                            ? "danger"
+                                            : "warning"
+                                    }
+                                 >
+                                    {clause.status}
+                                 </Badge>
+                              </div>
+                              {clause.anchor_section_key ? (
+                                 <div className="small text-muted">
+                                    Section {clause.anchor_section_key}
+                                 </div>
+                              ) : null}
+                              <div
+                                 className="small mt-1 mb-2"
+                                 style={{ whiteSpace: "pre-wrap" }}
+                              >
+                                 {clause.body}
+                              </div>
+                              {clause.status === "pending" && (
+                                 <>
+                                    <InputText
+                                       className="w-100 mb-2"
+                                       placeholder="Final number (e.g. 1.11)"
+                                       value={draft.final_number || ""}
+                                       onChange={(e) =>
+                                          setClauseDrafts((prev) => ({
+                                             ...prev,
+                                             [clause.clause_id]: {
+                                                ...prev[clause.clause_id],
+                                                final_number: e.target.value,
+                                             },
+                                          }))
+                                       }
+                                    />
+                                    <InputTextarea
+                                       className="w-100 mb-2"
+                                       rows={2}
+                                       placeholder="Edited body (optional)"
+                                       value={draft.admin_body || ""}
+                                       onChange={(e) =>
+                                          setClauseDrafts((prev) => ({
+                                             ...prev,
+                                             [clause.clause_id]: {
+                                                ...prev[clause.clause_id],
+                                                admin_body: e.target.value,
+                                             },
+                                          }))
+                                       }
+                                    />
+                                    <InputTextarea
+                                       className="w-100 mb-2"
+                                       rows={2}
+                                       placeholder="Decline reason (required to decline)"
+                                       value={draft.decline_reason || ""}
+                                       onChange={(e) =>
+                                          setClauseDrafts((prev) => ({
+                                             ...prev,
+                                             [clause.clause_id]: {
+                                                ...prev[clause.clause_id],
+                                                decline_reason: e.target.value,
+                                             },
+                                          }))
+                                       }
+                                    />
+                                    <div className="d-flex flex-wrap gap-2">
+                                       <Button
+                                          label="Approve"
+                                          size="small"
+                                          severity="success"
+                                          onClick={async () => {
+                                             try {
+                                                await api.patch(
+                                                   `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses/${clause.clause_id}`,
+                                                   {
+                                                      status: "approved",
+                                                      final_number: draft.final_number,
+                                                      admin_body: draft.admin_body,
+                                                      decided_by: userId,
+                                                   },
+                                                );
+                                                const res = await api.get(
+                                                   `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses`,
+                                                );
+                                                setDialogCustomClauses(res.data?.data || []);
+                                             } catch (err) {
+                                                showError(
+                                                   err?.response?.data?.message ||
+                                                      "Approve failed",
+                                                );
+                                             }
+                                          }}
+                                       />
+                                       <Button
+                                          label="Decline"
+                                          size="small"
+                                          severity="danger"
+                                          onClick={async () => {
+                                             try {
+                                                await api.patch(
+                                                   `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses/${clause.clause_id}`,
+                                                   {
+                                                      status: "declined",
+                                                      decline_reason: draft.decline_reason,
+                                                      decided_by: userId,
+                                                   },
+                                                );
+                                                const res = await api.get(
+                                                   `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses`,
+                                                );
+                                                setDialogCustomClauses(res.data?.data || []);
+                                             } catch (err) {
+                                                showError(
+                                                   err?.response?.data?.message ||
+                                                      "Decline failed",
+                                                );
+                                             }
+                                          }}
+                                       />
+                                    </div>
+                                 </>
+                              )}
+                           </div>
+                        );
+                     })}
+                  </div>
+               </div>
+            )}
 
             {/* Company's Pricing Section - Only show if variables exist or are loading */}
             {(loadingDialogVariables || dialogTemplateVariables.length > 0) && (

@@ -38,6 +38,7 @@ import Employelist from './Employelist';
 import CompanyAircraft from '../Admin/CompanyAircraft';
 import SGHA_Add from '../AnnexA/SGHA_Add';
 import ClientDashboard from '../Client/ClientDashboard';
+import SghaDrafts from '../Client/SghaDrafts';
 import PdfUploads from '../Admin/PdfUploads';
 
 const RoleHomeRedirect = () => {
@@ -119,6 +120,7 @@ const Dashboard = () => {
 
         <Route path="home" element={<ClientOnlyRoute element={Home} />} />
         <Route path="agreement" element={<ClientOnlyRoute element={Agreement} />} />
+        <Route path="sgha_drafts" element={<ClientOnlyRoute element={SghaDrafts} />} />
         <Route path="reportsummary" element={<ClientOnlyRoute element={Sgha_reportsummary} />} />
         <Route path="ClientDashboard" element={<ClientOnlyRoute element={ClientDashboard} />} />
 

@@ -1,19 +1,29 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Form, Table } from 'react-bootstrap';
-import { Accordion, AccordionTab } from 'primereact/accordion';
 import { Button } from "primereact/button";
 import { Sidebar } from 'primereact/sidebar';
-import { Checkbox } from "primereact/checkbox";
 import api from '../api/axios';
 import AgreementBodyHtml from './AgreementBodyHtml';
+import AgreementSectionPager from './AgreementSectionPager';
+import ProposeCustomClause from './ProposeCustomClause';
+import useAgreementSectionPager from '../hooks/useAgreementSectionPager';
+import { CLAUSE_PARTS } from '../utils/customClauses';
 import {
     buildFormDetailsAirportFields,
     getSelectedAirportOffice,
 } from '../utils/clientWorkspace';
+import { SECTION_DOC_KEYS } from '../utils/agreementSectionProgress';
 import { selectHandlingCompany } from '../utils/sghaClauseParser';
 import { useAuth } from '../context/AuthContext';
 
-const Sgha_mainagreemment = ({ templateYear = 2025, templateName = null, selectedCities = [], formData = {} }) => {
+const Sgha_mainagreemment = ({
+    templateYear = 2025,
+    templateName = null,
+    selectedCities = [],
+    formData = {},
+    airportId = null,
+    onSectionCursorChange = null,
+}) => {
     const { username } = useAuth();
     const firstAirportId = selectedCities[0]?.airport_id;
     const airportForm = (firstAirportId && formData[firstAirportId]) || {};
@@ -26,6 +36,7 @@ const Sgha_mainagreemment = ({ templateYear = 2025, templateName = null, selecte
         .join(", ");
     const [handlingCompanyName, setHandlingCompanyName] = useState("");
     const [visibleRight, setVisibleRight] = useState(false);
+    const [partiesOpen, setPartiesOpen] = useState(true);
     const [templateData, setTemplateData] = useState(null);
     const [loadingTemplate, setLoadingTemplate] = useState(false);
     const [mainAgreementSections, setMainAgreementSections] = useState([]);
@@ -209,13 +220,52 @@ const Sgha_mainagreemment = ({ templateYear = 2025, templateName = null, selecte
         return <AgreementBodyHtml content={htmlString} />;
     };
 
+    const resolvedAirportId =
+        airportId ?? selectedCities[0]?.airport_id ?? null;
+
+    const articlePages = useMemo(
+        () =>
+            (mainAgreementSections || []).map((article) => ({
+                key: String(article.articleNumber),
+                label: `Article ${article.articleNumber}: ${article.articleTitle || ""}`.trim(),
+                article,
+            })),
+        [mainAgreementSections],
+    );
+
+    const pager = useAgreementSectionPager({
+        airportId: resolvedAirportId,
+        docKey: SECTION_DOC_KEYS.main,
+        pages: articlePages,
+        onCursorChange: onSectionCursorChange,
+    });
+
+    const currentArticle =
+        pager.currentPage?.article ||
+        mainAgreementSections[pager.pageIndex] ||
+        null;
+
      return (
         <>
             <div className="main-agreement comSty">
-                <Accordion activeIndex={0}>
-                    <AccordionTab header="Main Agreement">
-                        <div className="d-flex justify-content-end position-relative">
-                            <Button
+                <div className={`sgha-top-collapse border rounded bg-white mb-2 ${partiesOpen ? "is-open" : "is-closed"}`}>
+                    <div className="sgha-top-collapse__bar d-flex justify-content-between align-items-center gap-2 px-3 py-2">
+                        <button
+                            type="button"
+                            className="sgha-top-collapse__toggle btn btn-link text-decoration-none text-dark p-0 d-flex align-items-center gap-2"
+                            onClick={() => setPartiesOpen((v) => !v)}
+                            aria-expanded={partiesOpen}
+                        >
+                            <i className={`pi ${partiesOpen ? "pi-chevron-down" : "pi-chevron-right"}`} />
+                            <span className="fw-semibold">Main Agreement — Parties</span>
+                            {!partiesOpen && (
+                                <span className="text-muted small text-truncate" style={{ maxWidth: 280 }}>
+                                    {clientCompanyName || "Carrier"}
+                                    {handlingCompanyName ? ` · ${handlingCompanyName}` : ""}
+                                </span>
+                            )}
+                        </button>
+                        <Button
                             icon="pi pi-pencil"
                             className="p-1 sigedit"
                             label="Edit"
@@ -223,21 +273,23 @@ const Sgha_mainagreemment = ({ templateYear = 2025, templateName = null, selecte
                             severity="danger"
                             text
                             onClick={() => setVisibleRight(true)}
-                            />
-                        </div>
-                        <Table className="table" borderless>
-                            <tbody>
+                        />
+                    </div>
+                    {partiesOpen && (
+                    <div className="sgha-top-collapse__body px-3 pb-3">
+                    <Table className="table mb-0" borderless>
+                        <tbody>
                             <tr>
                                 <td className="d-flex gap-2 align-items-center">
-                                <span>An Agreement made between :</span>
-                                <b className="mb-0">{clientCompanyName || "Carrier"}</b>
-                                <i className="pi pi-lock text-muted" title="This name cannot be changed" style={{ fontSize: '12px' }} />
+                                    <span>An Agreement made between :</span>
+                                    <b className="mb-0">{clientCompanyName || "Carrier"}</b>
+                                    <i className="pi pi-lock text-muted" title="This name cannot be changed" style={{ fontSize: '12px' }} />
                                 </td>
                             </tr>
                             <tr>
                                 <td className="d-flex gap-2">
-                                <span>having its principal office at·</span>
-                                <b className="mb-0">{clientOffice || "—"}</b>
+                                    <span>having its principal office at·</span>
+                                    <b className="mb-0">{clientOffice || "—"}</b>
                                 </td>
                             </tr>
                             <tr>
@@ -245,128 +297,83 @@ const Sgha_mainagreemment = ({ templateYear = 2025, templateName = null, selecte
                             </tr>
                             <tr>
                                 <td className="d-flex gap-2 align-items-center">
-                                <span>and:</span>
-                                <b className="mb-0">{handlingCompanyName}</b>
+                                    <span>and:</span>
+                                    <b className="mb-0">{handlingCompanyName}</b>
                                 </td>
                             </tr>
                             <tr>
                                 <td className="d-flex gap-2">
-                                <span>having its principal office at·</span>
-                                <b className="mb-0">{airportOffice || "Selected airport"}</b>
+                                    <span>having its principal office at·</span>
+                                    <b className="mb-0">{airportOffice || "Selected airport"}</b>
                                 </td>
                             </tr>
                             <tr>
                                 <td>hereinafter referred to as the 'Handling Company' or the 'Carrier', as the case may be, the Carrier and/or the Handling Company may hereinafter be referred to as the "Party(ies)" Whereby all the parties agree as follows:</td>
                             </tr>
-                            </tbody>
+                        </tbody>
                     </Table>
-                    </AccordionTab>
-                    {/* Dynamically loaded Main Agreement content from backend */}
-                    {loadingTemplate ? (
-                        <AccordionTab header="Loading...">
-                            <div className="text-center p-4">
-                                <i className="pi pi-spin pi-spinner me-2"></i>
-                                Loading Main Agreement content...
+                    </div>
+                    )}
+                </div>
+
+                {loadingTemplate ? (
+                    <div className="text-center p-4 border rounded bg-white">
+                        <i className="pi pi-spin pi-spinner me-2"></i>
+                        Loading Main Agreement content...
+                    </div>
+                ) : articlePages.length > 0 ? (
+                    <AgreementSectionPager
+                        pages={articlePages}
+                        pageIndex={pager.pageIndex}
+                        maxUnlockedIndex={pager.maxUnlocked}
+                        layout="sidebar"
+                        docLabel="Main Agreement"
+                        onSelect={(index) => {
+                            pager.goTo(index);
+                            setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
+                        }}
+                        onPrev={() => {
+                            pager.prev();
+                            setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
+                        }}
+                        onNext={() => {
+                            pager.next();
+                            setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
+                        }}
+                    >
+                        {currentArticle ? (
+                            <div className="border rounded bg-white p-3">
+                                <h5 className="mb-3">
+                                    Article {currentArticle.articleNumber}: {currentArticle.articleTitle}
+                                </h5>
+                                {(currentArticle.sections || []).map((section, sectionIndex) => (
+                                    <div
+                                        key={`section-${sectionIndex}`}
+                                        className={sectionIndex < currentArticle.sections.length - 1 ? "mb-3" : undefined}
+                                    >
+                                        {section.sectionNumber && section.sectionTitle && (
+                                            <h6>{section.sectionNumber} {section.sectionTitle}</h6>
+                                        )}
+                                        {section.content && renderHTMLContent(section.content)}
+                                    </div>
+                                ))}
+                                {(currentArticle.sections || []).length === 0 && (
+                                    <p className="text-muted mb-0">No content available for this article.</p>
+                                )}
+                                <ProposeCustomClause
+                                    airportId={resolvedAirportId}
+                                    part={CLAUSE_PARTS.main}
+                                    anchorSectionKey={String(currentArticle.articleNumber)}
+                                    onChange={onSectionCursorChange}
+                                />
                             </div>
-                        </AccordionTab>
-                    ) : (
-                        mainAgreementSections.map((article, articleIndex) => (
-                            <AccordionTab 
-                                key={`article-${articleIndex}`}
-                                header={`Article ${article.articleNumber} : ${article.articleTitle}`}
-                            >
-                                <Table borderless>
-                                    <tbody>
-                                        <tr>
-                                            <td colSpan="2">
-                                                {article.sections.map((section, sectionIndex) => (
-                                                    <div
-                                                        key={`section-${sectionIndex}`}
-                                                        className={sectionIndex < article.sections.length - 1 ? "mb-3" : undefined}
-                                                    >
-                                                        {section.sectionNumber && section.sectionTitle && (
-                                                            <h6>{section.sectionNumber} {section.sectionTitle}</h6>
-                                                        )}
-                                                        {section.content && renderHTMLContent(section.content)}
-                                                    </div>
-                                                ))}
-                                                {article.sections.length === 0 && (
-                                                    <p className="text-muted">No content available for this article.</p>
-                                                )}
-                                            </td>
-                                        </tr>
-                                    </tbody>
-                                </Table>
-                            </AccordionTab>
-                        ))
-                    )}
-                    
-                    {/* Fallback static content if no template data is available */}
-                    {!loadingTemplate && mainAgreementSections.length === 0 && templateData === null && (
-                        <AccordionTab header="Article 1 :  Provision of Services">
-                        <Table borderless>
-                            <tbody>
-                                <tr>
-                                    <td colspan="2">
-                                        <h6>1.1 General</h6>
-                                        <p>The Carrier and the Handling Company agree to give the highest importance to the compliance with all applicable laws and regulations governing their activities and expect their agents and contractors to do the same.</p>
-                                        <p>Of particular concern are laws related to anti-bribery, anti-trust, data protection, and labor relations (including but not limited to the prohibition of child labor).</p>
-                                        <p>The Handling Company shall comply with and shall use its best efforts to ensure that its employees and sub-agents comply with:</p>
-                                        <ul>
-                                        <li>All laws and regulations applicable in its country of establishment and in all other countries where services are provided under this Agreement.</li>
-                                        <li>Applicable IATA, ICAO, and other governing rules, regulations, and procedures.</li>
-                                        <li>All international treaties and regulations related to commerce, aircraft operation, passenger transport, and air freight or mail.</li>
-                                        </ul>
-
-                                        <p>The Carrier and the Handling Company shall ensure that their personnel are aware of all relevant legislation concerning commerce, aircraft operation, passenger transport, and air freight. They shall also ensure awareness of:</p>
-                                        <ul>
-                                        <li>Competition and antitrust regulations (domestic and extraterritorial).</li>
-                                        <li>Rules governing bribery, kickbacks, secret commissions, and payments to government officials.</li>
-                                        <li>Any other applicable laws or regulations whose breach could cause damage to either Party or its employees.</li>
-                                        </ul>
-                                        <p><em>It is not considered necessary or possible to specify every detail of the services, it being generally understood what such services comprise and the standards to be attained in their performance.</em></p>
-
-
-                                        <h6>1.2 Documents for Ground Handling</h6>
-                                        <p>Documents used for ground handling shall be the Handling Company's own documents, where applicable, provided these documents comply with standardized formats under IATA, ICAO, or other governing regulations.</p>
-
-                                        
-                                        
-                                        <h6>1.3 Scheduled Flights</h6>
-                                        <p>The Handling Company agrees to provide services for the Carrier’s scheduled flights at the designated locations (Annex B). The Carrier agrees to inform the Handling Company promptly about changes to schedules, frequencies, or aircraft types, in line with the IATA Standard Schedule Information Manual (SSIM).</p>
-
-                                        
-                                        
-                                        <h6>1.4 Extra Flights</h6>
-                                        <p>The Handling Company will also provide services for flights beyond the agreed schedule, subject to reasonable prior notice and availability of resources.</p>
-
-                                        
-                                        
-                                        <h6>1.5 Priority</h6>
-                                        <p>The Handling Company shall, as far as possible, give priority to aircraft operating on schedule.</p>
-
-                                        
-                                        <h6>1.6 Emergency Assistance</h6>
-                                        <p>The Handling Company must participate in local emergency response planning to support the Carrier in emergencies, including aircraft incidents, accidents, or unlawful interference. Both Parties shall agree on personnel, competencies, and required actions.</p>
-                                        <p>The Carrier shall provide its emergency procedures to the Handling Company. If unavailable, the Handling Company shall follow its own maintained emergency plan(s). In emergencies, the Handling Company must notify the Carrier immediately and maintain open communications.</p>
-                                        <p>The Handling Company shall take all reasonable measures to assist passengers, crew, and families, safeguard baggage, cargo, and mail, and cooperate with local authorities.</p>
-                                        <p>All emergency documentation belongs to the Carrier and must remain confidential unless required by law. The Carrier shall reimburse the Handling Company for expenses incurred in providing assistance.</p>
-
-                                        
-                                        <h6>1.7 Additional Services</h6>
-                                        <p>Upon request, the Handling Company will provide additional services not covered in this Agreement, subject to mutually agreed special conditions.</p>
-
-                                        
-                                        <h6>1.8 Other Locations</h6>
-                                        <p>For occasional flights at locations not designated in this Agreement, where the Handling Company maintains a ground handling organization, it shall make every effort to provide necessary services subject to local availability.</p>
-                                    </td>
-                                </tr>
-
-                            </tbody>
-                        </Table>
-                    </AccordionTab>
-                    )}
-                </Accordion>
+                        ) : null}
+                    </AgreementSectionPager>
+                ) : (
+                    <div className="p-3 border rounded bg-white text-muted">
+                        No Main Agreement articles available for this template.
+                    </div>
+                )}
             </div>
 
             <Sidebar visible={visibleRight} position="right"  dismissable={false} onHide={() => setVisibleRight(false)} style={{width: '400px'}} className="Sghasisbar">

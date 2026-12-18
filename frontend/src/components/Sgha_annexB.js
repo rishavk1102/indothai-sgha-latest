@@ -167,12 +167,50 @@ const Sgha_annexB = ({
       : [];
   });
 
+  // "Other" aircraft typed by the client here. Kept in the submission only (never added
+  // to the aircraft catalog); admin sees it in submission details and adds it by hand.
+  const otherSeed = (firstAirportId != null && formData?.[firstAirportId]) || {};
+  const [otherAircraft, setOtherAircraft] = useState({
+    name: otherSeed.custom_aircraft_text || "",
+    region: otherSeed.custom_aircraft_region || "",
+    mtow: otherSeed.custom_aircraft_mtow || "",
+    limit: otherSeed.custom_aircraft_limit || "",
+  });
+  const otherSeedKey = [
+    otherSeed.custom_aircraft_text,
+    otherSeed.custom_aircraft_region,
+    otherSeed.custom_aircraft_mtow,
+    otherSeed.custom_aircraft_limit,
+  ].join("\u0001");
+  useEffect(() => {
+    setOtherAircraft({
+      name: otherSeed.custom_aircraft_text || "",
+      region: otherSeed.custom_aircraft_region || "",
+      mtow: otherSeed.custom_aircraft_mtow || "",
+      limit: otherSeed.custom_aircraft_limit || "",
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [otherSeedKey]);
+
+  // formData with the Annex B "Other" inputs applied on top of the New SGHA values.
+  const effectiveFormData =
+    firstAirportId != null
+      ? {
+          ...formData,
+          [firstAirportId]: {
+            ...(formData?.[firstAirportId] || {}),
+            custom_aircraft_text: otherAircraft.name,
+            custom_aircraft_region: otherAircraft.region,
+            custom_aircraft_mtow: otherAircraft.mtow,
+            custom_aircraft_limit: otherAircraft.limit,
+          },
+        }
+      : formData;
+
   const resolveAircraftOptionsVariable = () => {
-    const homeList = getHomeAircraftSelections(formData, selectedCities) || [];
-    const customText =
-      selectedCities[0]?.airport_id != null
-        ? formData?.[selectedCities[0].airport_id]?.custom_aircraft_text
-        : "";
+    const homeList =
+      getHomeAircraftSelections(effectiveFormData, selectedCities) || [];
+    const customText = otherAircraft.name;
     const fromTable = (selectedAircraftIds || [])
       .map((id) => {
         if (String(id) === OTHER_AIRCRAFT_SELECT_VALUE) {
@@ -181,6 +219,9 @@ const Sgha_annexB = ({
             is_other: true,
             custom_aircraft_text: customText,
             Aircraft_name: customText,
+            custom_aircraft_region: otherAircraft.region,
+            custom_aircraft_mtow: otherAircraft.mtow,
+            custom_aircraft_limit: otherAircraft.limit,
           });
         }
         const selectedAircraft = aircraftOptions.find((a, i) => {
@@ -655,6 +696,19 @@ const Sgha_annexB = ({
         return; // Prevent multiple submissions
       }
 
+      if (
+        (selectedAircraftIds || []).some(
+          (id) => String(id) === OTHER_AIRCRAFT_SELECT_VALUE,
+        ) &&
+        !String(otherAircraft.name || "").trim()
+      ) {
+        showMessage(
+          "warn",
+          "Please enter the aircraft name in the Other row of the aircraft table.",
+        );
+        return;
+      }
+
       if (!resolveAircraftOptionsVariable()?.length) {
         showMessage(
           "warn",
@@ -861,7 +915,22 @@ const Sgha_annexB = ({
               template_name: firstData.template_name || null,
               other_details: firstData.value || null,
               ...buildFormDetailsAirportFields(selectedCities, formData),
-              ...buildFormDetailsAircraftFields(formData, selectedCities),
+              ...buildFormDetailsAircraftFields(
+                (() => {
+                  // Keep form_details in step with the aircraft ticked on this page.
+                  const list = resolveAircraftOptionsVariable() || [];
+                  if (!list.length) return effectiveFormData;
+                  return {
+                    ...effectiveFormData,
+                    [firstAirportId]: {
+                      ...(effectiveFormData[firstAirportId] || {}),
+                      selected_aircraft_ids: list.map((s) => s.selected_aircraft_id),
+                      selected_aircrafts: list,
+                    },
+                  };
+                })(),
+                selectedCities,
+              ),
             };
           }
         }
@@ -1582,6 +1651,8 @@ const Sgha_annexB = ({
     };
 
     const otherSelected = isSelected(OTHER_AIRCRAFT_SELECT_VALUE);
+    const updateOtherAircraft = (field, value) =>
+      setOtherAircraft((prev) => ({ ...prev, [field]: value }));
 
     return (
       <Table bordered className="mb-0 mt-4">
@@ -1652,16 +1723,54 @@ const Sgha_annexB = ({
               />
             </td>
             <td>
-              Other
+              <label htmlFor="aircraft-other-name" className="mb-0">
+                Other
+                {otherSelected && <sup className="text-danger"> *</sup>}
+              </label>
               {otherSelected && (
-                <p className="text-muted small mt-2 mb-0">
-                  Specify the custom aircraft on the New SGHA details step.
-                </p>
+                <input
+                  id="aircraft-other-name"
+                  type="text"
+                  className="form-control form-control-sm mt-2"
+                  placeholder="Enter aircraft name"
+                  value={otherAircraft.name}
+                  onChange={(e) => updateOtherAircraft("name", e.target.value)}
+                />
               )}
             </td>
-            <td className="align-middle">—</td>
-            <td className="align-middle">—</td>
-            <td className="align-middle">—</td>
+            {["region", "mtow", "limit"].map((field) => (
+              <td className="align-middle" key={field}>
+                {otherSelected && field === "region" ? (
+                  <select
+                    className="form-select form-select-sm"
+                    aria-label="Other aircraft region"
+                    value={otherAircraft.region}
+                    onChange={(e) => updateOtherAircraft("region", e.target.value)}
+                  >
+                    <option value="">Region</option>
+                    <option value="Domestic">Domestic</option>
+                    <option value="International">International</option>
+                  </select>
+                ) : otherSelected ? (
+                  <input
+                    type="text"
+                    className="form-control form-control-sm"
+                    placeholder={
+                      field === "region"
+                        ? "Region"
+                        : field === "mtow"
+                          ? "MOTW"
+                          : "Limit"
+                    }
+                    aria-label={`Other aircraft ${field}`}
+                    value={otherAircraft[field]}
+                    onChange={(e) => updateOtherAircraft(field, e.target.value)}
+                  />
+                ) : (
+                  "—"
+                )}
+              </td>
+            ))}
             {showPrices && <td className="align-middle">—</td>}
             {showPrices && <td className="align-middle">—</td>}
           </tr>

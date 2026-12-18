@@ -342,6 +342,12 @@ export function buildAircraftOptionsVariable(aircraft) {
     (id == null && customText)
   ) {
     if (!customText) return null;
+    // Region / MOTW / limit are free text typed by the client on Annex B. They live
+    // only in the submission (never in the aircraft catalog); admin adds them manually.
+    const clean = (v) => {
+      const s = String(v ?? "").trim();
+      return s || null;
+    };
     return {
       selected_aircraft_id: OTHER_AIRCRAFT_SELECT_VALUE,
       is_other: true,
@@ -352,9 +358,11 @@ export function buildAircraftOptionsVariable(aircraft) {
       Company_name: null,
       Aircraft_name: customText,
       Aircraft_model: null,
-      Flight_type: null,
-      MTOW: null,
-      Limit_per_incident: null,
+      Flight_type: clean(aircraft.custom_aircraft_region ?? aircraft.Flight_type),
+      MTOW: clean(aircraft.custom_aircraft_mtow ?? aircraft.MTOW),
+      Limit_per_incident: clean(
+        aircraft.custom_aircraft_limit ?? aircraft.Limit_per_incident,
+      ),
       Price_per_Limit_inr: null,
       Price_per_Limit_usd: null,
     };
@@ -399,6 +407,9 @@ export function getHomeAircraftSelections(formData = {}, selectedCities = []) {
           is_other: true,
           custom_aircraft_text: data.custom_aircraft_text,
           Aircraft_name: data.custom_aircraft_text,
+          custom_aircraft_region: data.custom_aircraft_region,
+          custom_aircraft_mtow: data.custom_aircraft_mtow,
+          custom_aircraft_limit: data.custom_aircraft_limit,
         });
       }
       const snap = snapshots.find(
@@ -470,6 +481,9 @@ export function buildFormDetailsAircraftFields(formData = {}, selectedCities = [
     selected_aircraft_id: first.selected_aircraft_id,
     aircraft_is_other: !!other,
     custom_aircraft_text: other?.custom_aircraft_text ?? null,
+    custom_aircraft_region: other?.Flight_type ?? null,
+    custom_aircraft_mtow: other?.MTOW ?? null,
+    custom_aircraft_limit: other?.Limit_per_incident ?? null,
     aircraft_category_id: first.Aircraft_category_id ?? null,
     aircraft_category_name: list
       .map((s) => s.Category_name || s.Aircraft_name)
@@ -484,6 +498,33 @@ export function buildFormDetailsAircraftFields(formData = {}, selectedCities = [
     aircraft_price_inr: first.Price_per_Limit_inr,
     aircraft_price_usd: first.Price_per_Limit_usd,
   };
+}
+
+/**
+ * Aircraft lines for submission details (admin + client). A client-typed "Other"
+ * aircraft is marked custom, since it is not in the aircraft catalog.
+ */
+export function formatFormDetailsAircraft(fd) {
+  const list = Array.isArray(fd?.selected_aircrafts) ? fd.selected_aircrafts : [];
+  return list
+    .map((a) => {
+      if (!a || typeof a !== "object") return null;
+      if (a.is_other) {
+        const detail = [
+          a.Flight_type && `Region: ${a.Flight_type}`,
+          a.MTOW && `MOTW: ${a.MTOW}`,
+          a.Limit_per_incident && `Limit: ${a.Limit_per_incident}`,
+        ].filter(Boolean);
+        const name = a.custom_aircraft_text || a.Aircraft_name || "Other";
+        return `${name} (custom, not in catalog)${detail.length ? ` – ${detail.join(", ")}` : ""}`;
+      }
+      return (
+        [a.Company_name, a.Aircraft_name, a.Aircraft_model]
+          .filter(Boolean)
+          .join(" ") || a.Category_name || null
+      );
+    })
+    .filter(Boolean);
 }
 
 export function getPrincipalOfficeLabel(clientDetails, submission) {

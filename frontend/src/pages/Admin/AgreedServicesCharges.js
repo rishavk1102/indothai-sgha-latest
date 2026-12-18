@@ -26,6 +26,7 @@ import {
 } from '../../api/clientCatalog';
 import GifLoder from '../../interfaces/GifLoder';
 import { generateSubmissionPDF } from '../../utils/generateSubmissionPDF';
+import { formatFormDetailsAircraft } from '../../utils/clientWorkspace';
 import { getSocket } from '../../context/socket';
 import SubmissionCommentThread from '../../components/SubmissionCommentThread';
 import CustomEditor from '../../components/CustomEditor';
@@ -1897,6 +1898,9 @@ const AgreedServicesCharges = () => {
                                                             {submission.form_details.applicable_for && <li className="mb-1"><strong>Applicable for:</strong> {submission.form_details.applicable_for}</li>}
                                                             {submission.form_details.rate && <li className="mb-1"><strong>Rate:</strong> {submission.form_details.rate}</li>}
                                                             {submission.form_details.template_year && <li className="mb-1"><strong>Template year:</strong> {submission.form_details.template_year}</li>}
+                                                            {formatFormDetailsAircraft(submission.form_details).map((line, i) => (
+                                                               <li className="mb-1" key={`ac-${i}`}><strong>Aircraft:</strong> {line}</li>
+                                                            ))}
                                                             {submission.form_details.other_details && <li className="mb-1"><strong>Other:</strong> {submission.form_details.other_details}</li>}
                                                          </ul>
                                                       </div>

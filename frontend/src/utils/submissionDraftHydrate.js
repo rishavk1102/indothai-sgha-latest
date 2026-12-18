@@ -124,6 +124,9 @@ export function formDetailsToWizardDraft(formDetails, agreementYear) {
       : [];
     airportData.selected_aircraft = airportData.selected_aircrafts[0] || null;
     airportData.custom_aircraft_text = fd.custom_aircraft_text || "";
+    airportData.custom_aircraft_region = fd.custom_aircraft_region || "";
+    airportData.custom_aircraft_mtow = fd.custom_aircraft_mtow || "";
+    airportData.custom_aircraft_limit = fd.custom_aircraft_limit || "";
   } else if (fd.aircraft_is_other || fd.selected_aircraft_id === OTHER_AIRCRAFT_SELECT_VALUE) {
     airportData.selected_aircraft_id = OTHER_AIRCRAFT_SELECT_VALUE;
     airportData.selected_aircraft_ids = [OTHER_AIRCRAFT_SELECT_VALUE];
@@ -195,6 +198,9 @@ export function mergeAircraftVariableIntoDraft(draft, variables) {
   row.custom_aircraft_text = other
     ? other.custom_aircraft_text || other.Aircraft_name || ""
     : "";
+  row.custom_aircraft_region = other?.Flight_type || "";
+  row.custom_aircraft_mtow = other?.MTOW || "";
+  row.custom_aircraft_limit = other?.Limit_per_incident || "";
 
   return {
     ...draft,

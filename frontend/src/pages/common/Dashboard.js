@@ -38,7 +38,10 @@ import Employelist from './Employelist';
 import CompanyAircraft from '../Admin/CompanyAircraft';
 import SGHA_Add from '../AnnexA/SGHA_Add';
 import ClientDashboard from '../Client/ClientDashboard';
+import SghaDrafts from '../Client/SghaDrafts';
+import SghaInbox from '../Client/SghaInbox';
 import PdfUploads from '../Admin/PdfUploads';
+import SghaRoundTrip from '../Admin/SghaRoundTrip';
 
 const RoleHomeRedirect = () => {
   const { role } = useAuth();
@@ -116,9 +119,14 @@ const Dashboard = () => {
         <Route path="CompanyAircraft" element={<EmployeeRoute element={CompanyAircraft} />} />
         <Route path="createSGHATemplate" element={<EmployeeRoute element={SGHA_Add} />} />
         <Route path="pdfUploads" element={<EmployeeRoute element={PdfUploads} />} />
+        <Route path="sgha_round_trip" element={<EmployeeRoute element={SghaRoundTrip} />} />
+        <Route path="sgha_round_trip/new" element={<EmployeeRoute element={Home} />} />
+        <Route path="sgha_round_trip/agreement" element={<EmployeeRoute element={Agreement} />} />
+        <Route path="sgha_inbox" element={<ClientOnlyRoute element={SghaInbox} />} />
 
         <Route path="home" element={<ClientOnlyRoute element={Home} />} />
         <Route path="agreement" element={<ClientOnlyRoute element={Agreement} />} />
+        <Route path="sgha_drafts" element={<ClientOnlyRoute element={SghaDrafts} />} />
         <Route path="reportsummary" element={<ClientOnlyRoute element={Sgha_reportsummary} />} />
         <Route path="ClientDashboard" element={<ClientOnlyRoute element={ClientDashboard} />} />
 

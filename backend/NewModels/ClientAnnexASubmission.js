@@ -55,6 +55,16 @@ const ClientAnnexASubmission = sequelize.define('ClientAnnexASubmission', {
     allowNull: true,
     comment: 'Add New SGHA form data: company, address, flight type, services, applicable for, rate, etc.',
   },
+  workflow_status: {
+    type: DataTypes.STRING(32),
+    allowNull: true,
+    comment: 'Admin-sent SGHA round trip: Draft, Sent, Reviewing, ChangesSubmitted, Returned, Completed. Null for client-created submissions.',
+  },
+  workflow: {
+    type: DataTypes.JSON,
+    allowNull: true,
+    comment: 'Round trip data: batch_id, baseline (admin selections), note, review_by, return_note, client_changes, history',
+  },
 }, {
   timestamps: true,
   tableName: 'ClientAnnexASubmission',

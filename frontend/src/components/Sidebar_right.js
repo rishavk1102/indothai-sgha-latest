@@ -74,7 +74,12 @@ const SidebarRight = ({ pages = [] }) => {
                 active={isPageActive(page)}
                 component={<NavLink to={page.path} />}
               >
-                {page.name}
+                <span className="d-inline-flex align-items-center gap-2">
+                  {page.name}
+                  {page.badge ? (
+                    <span className="badge bg-warning text-dark">{page.badge}</span>
+                  ) : null}
+                </span>
               </MenuItem>
             ));
           } else {

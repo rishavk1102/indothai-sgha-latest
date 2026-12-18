@@ -1188,14 +1188,164 @@ table td p{
 .ueselect .p-fieldset .p-fieldset-content {
     padding:0 1.25rem 1.25rem;
 }
+/* Sequential agreement reading: left section sidebar + content */
+.agreement-section-pager.layout-sidebar {
+  display: flex;
+  gap: 16px;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+.agreement-section-pager .asp-sidebar {
+  width: 240px;
+  flex-shrink: 0;
+  height: 100%;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  border: 1px solid #e9ecef;
+  border-radius: 8px;
+  background: #fff;
+  padding: 10px 0;
+}
+.agreement-section-pager .asp-sidebar__title {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: #6c757d;
+  padding: 4px 14px 10px;
+}
+.agreement-section-pager .asp-nav-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 8px 14px;
+  font-size: 13px;
+  color: #212529;
+  cursor: pointer;
+}
+.agreement-section-pager .asp-nav-item.is-nested {
+  padding-left: 28px;
+  font-size: 12px;
+}
+.agreement-section-pager .asp-nav-item.is-current {
+  background: #fff8e6;
+  color: #9a5b00;
+  font-weight: 600;
+}
+.agreement-section-pager .asp-nav-item.is-locked {
+  opacity: 0.55;
+  cursor: not-allowed;
+  color: #6c757d;
+}
+.agreement-section-pager .asp-nav-item:not(.is-locked):hover {
+  background: #f8f9fa;
+}
+.agreement-section-pager .asp-nav-icon {
+  width: 14px;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.agreement-section-pager .asp-nav-label {
+  line-height: 1.35;
+}
+.agreement-section-pager .asp-group__header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 14px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #343a40;
+}
+.agreement-section-pager .asp-group.is-locked .asp-group__header {
+  opacity: 0.55;
+  color: #6c757d;
+}
+.agreement-section-pager .asp-group.is-done .asp-group__header {
+  color: #198754;
+}
+.agreement-section-pager .asp-group.is-current .asp-group__header {
+  color: #9a5b00;
+}
+.agreement-section-pager .asp-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.agreement-section-pager .asp-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+.agreement-section-pager .asp-progress__bar {
+  flex: 1;
+  min-width: 120px;
+  max-width: 280px;
+  height: 6px;
+  border-radius: 3px;
+  background: #e9ecef;
+  overflow: hidden;
+}
+.agreement-section-pager .asp-progress__fill {
+  height: 100%;
+  background: #f0ad4e;
+  transition: width 0.2s ease;
+}
+.agreement-section-pager .asp-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.agreement-section-pager .asp-footer {
+  flex-shrink: 0;
+  padding-top: 8px;
+  border-top: 1px solid #eee;
+  background: #fff;
+}
+@media (max-width: 900px) {
+  .agreement-section-pager.layout-sidebar {
+    flex-direction: column;
+  }
+  .agreement-section-pager .asp-sidebar {
+    width: 100%;
+    height: 160px;
+    max-height: 160px;
+  }
+}
+
 .documentPart{
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    gap: 25px;
+    justify-content: flex-start;
+    gap: 12px;
+    /* Keep chrome (Save and exit / airport chips) visible; only the reader scrolls */
+    height: calc(100vh - 240px);
+    max-height: calc(100vh - 240px);
+    min-height: 360px;
+    overflow: hidden;
 }
 .documentPart .side-div{
     width: 100%;
+    flex-shrink: 0;
 }
 .side-div ul{
     display: flex;
@@ -1229,11 +1379,68 @@ table td p{
     background-color: #ff8104;
 }
 .documentPart .main-div{
-    height: 62vh;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
     overflow: hidden;
-    overflow-y: auto;
-    padding: 0 20px 0 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0 12px 0 0;
     width: 100%;
+}
+.documentPart .main-div__scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.documentPart .main-div .content-box {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.documentPart .main-div .nav-buttons {
+    flex-shrink: 0;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #eee;
+    background: #fff;
+}
+/* Main / Annex wrappers fill the scroll pane so the pager can lock height */
+.documentPart .main-div .main-agreement.comSty,
+.documentPart .main-div .annex-a.comSty,
+.documentPart .main-div .annex-b.comSty {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.documentPart .main-div .main-agreement.comSty > .sgha-top-collapse,
+.documentPart .main-div .annex-a.comSty > .sgha-top-collapse,
+.documentPart .main-div .content-box > .sgha-top-collapse {
+    flex-shrink: 0;
+}
+.documentPart .main-div .main-agreement.comSty > .agreement-section-pager,
+.documentPart .main-div .annex-a.comSty > .agreement-section-pager {
+    flex: 1 1 auto;
+    min-height: 0;
+}
+.sgha-top-collapse__bar {
+    min-height: 40px;
+}
+.sgha-top-collapse__toggle {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+.sgha-top-collapse__toggle .pi {
+    font-size: 12px;
+    color: #6c757d;
 }
 .comSty .p-accordion-header a {
     font-size: 18px;

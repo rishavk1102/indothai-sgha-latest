@@ -138,6 +138,16 @@ const CATALOG = [
     match: ["agreed_services", "agreed services", "submission"],
   },
   {
+    key: "sghaRoundTrip",
+    path: "/dashboard/sgha_round_trip",
+    name: "SGHA round trips",
+    icon_url: "FiSend",
+    group: "agreements",
+    always: true,
+    match: ["sgha_round_trip"],
+    pathExact: ["/dashboard/sgha_round_trip"],
+  },
+  {
     key: "templates",
     path: EMPLOYEE_ROUTES.templates,
     name: "Templates",

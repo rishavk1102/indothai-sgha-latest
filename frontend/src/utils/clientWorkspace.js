@@ -4,6 +4,7 @@ export const CLIENT_ROUTES = {
   agreement: "/dashboard/agreement",
   submissions: "/dashboard/reportsummary",
   agreements: "/dashboard/sgha_list",
+  drafts: "/dashboard/sgha_drafts",
 };
 
 export const CLIENT_HOME = CLIENT_ROUTES.hub;
@@ -15,7 +16,10 @@ export const CLIENT_PAGE_PERMISSION_NAMES = {
   agreement: "CLIENT_NEW_SGHA",
   submissions: "CLIENT_SUBMISSIONS",
   agreements: "CLIENT_AGREEMENTS",
+  drafts: "CLIENT_DRAFTS",
 };
+
+export const SHOW_DRAFT_RESUME_KEY = "sgha_show_draft_resume";
 
 const DRAFT_KEY = "sgha_client_draft";
 const TEMPLATE_YEAR_KEY = "sgha_agreement_template_year";
@@ -31,12 +35,28 @@ const CLIENT_MENU_CORE = [
     match: ["clientdashboard", "client dashboard"],
   },
   {
+    key: "sghaInbox",
+    path: "/dashboard/sgha_inbox",
+    name: "Submission inbox",
+    icon_url: "FiMail",
+    match: ["sgha_inbox"],
+    pathExact: ["/dashboard/sgha_inbox"],
+  },
+  {
     key: "newSgha",
     path: CLIENT_ROUTES.newSgha,
     name: "New SGHA",
     icon_url: "FiFilePlus",
     match: ["add new sgha", "new sgha"],
     pathExact: ["/dashboard/home"],
+  },
+  {
+    key: "drafts",
+    path: CLIENT_ROUTES.drafts,
+    name: "Drafts",
+    icon_url: "FiSave",
+    match: ["sgha_drafts", "drafts", "client_drafts"],
+    pathExact: ["/dashboard/sgha_drafts"],
   },
   {
     key: "submissions",
@@ -175,44 +195,109 @@ export function hasClientDraft(draft = loadClientDraft()) {
 
 export function isClientWizardComplete(draft = loadClientDraft()) {
   if (!hasClientDraft(draft)) return false;
-  const airport = draft.selectedCities[0];
-  const data = draft.formData?.[airport.airport_id] || {};
-  if (!String(data.applicable_for || "").trim()) return false;
   const aircraftCount = Number(draft.aircraftOptionsCount) || 0;
-  if (
-    !hasValidHomeAircraftSelection(
-      draft.formData,
-      draft.selectedCities,
-      aircraftCount,
-    )
-  ) {
-    return false;
-  }
-  if (!data.showCompanyDetail) return true;
-  return !!(
-    String(data.company_name || "").trim() &&
-    String(data.email || "").trim() &&
-    String(data.phone_number || "").trim() &&
-    String(data.address_line_1 || "").trim() &&
-    String(data.city || "").trim() &&
-    String(data.post_code || "").trim() &&
-    String(data.state || "").trim() &&
-    String(data.country || "").trim() &&
-    String(data.pan_card_no || "").trim() &&
-    String(data.gstn || "").trim() &&
-    String(data.contact_person || "").trim() &&
-    String(data.rate || "").trim() &&
-    data.template_year != null &&
-    String(data.template_year).trim() !== ""
+  return areAllSelectedAirportsComplete(
+    draft.formData || {},
+    draft.selectedCities || [],
+    aircraftCount,
   );
 }
 
 export function getDraftContinuePath(draft = loadClientDraft()) {
   if (!hasClientDraft(draft)) return CLIENT_ROUTES.newSgha;
-  if (isClientWizardComplete(draft)) {
+  const stage = String(draft.stage || draft.current_step || "");
+  if (
+    stage === "agreement" ||
+    stage.startsWith("agreement") ||
+    isClientWizardComplete(draft)
+  ) {
     return CLIENT_ROUTES.agreement;
   }
   return CLIENT_ROUTES.newSgha;
+}
+
+/** Build API payload + local session fields for a server draft row. */
+export function applyServerDraftToSession(serverDraft) {
+  if (!serverDraft) return null;
+  const payload =
+    serverDraft.payload && typeof serverDraft.payload === "object"
+      ? serverDraft.payload
+      : {};
+  const next = saveClientDraft({
+    ...payload,
+    serverDraftId: serverDraft.draft_id,
+    stage: serverDraft.current_step || payload.stage || "wizard-airport",
+    wizardStep: serverDraft.wizard_step || payload.wizardStep || 1,
+    updatedAt: serverDraft.updated_at || new Date().toISOString(),
+  });
+  if (payload.annexAStates && typeof payload.annexAStates === "object") {
+    try {
+      localStorage.setItem(ANNEX_A_KEY, JSON.stringify(payload.annexAStates));
+      window.dispatchEvent(new Event("annexAStatesUpdated"));
+    } catch (e) {
+      // ignore
+    }
+  }
+  return next;
+}
+
+export function readAnnexAStatesForDraft() {
+  return safeParse(localStorage.getItem(ANNEX_A_KEY)) || {};
+}
+
+export function buildServerDraftPayload(partial = {}) {
+  const current = loadClientDraft() || {};
+  const merged = { ...current, ...partial };
+  return {
+    selectedCities: merged.selectedCities || [],
+    formData: merged.formData || {},
+    templateYear: merged.templateYear ?? null,
+    templateName: merged.templateName ?? null,
+    wizardStep: merged.wizardStep ?? 1,
+    stage: merged.stage || "wizard-airport",
+    agreementIndex: merged.agreementIndex ?? 0,
+    activeAirportId: merged.activeAirportId ?? null,
+    aircraftOptionsCount: merged.aircraftOptionsCount ?? 0,
+    editingSubmissionId: merged.editingSubmissionId ?? null,
+    agreementProgress: merged.agreementProgress || {},
+    annexBByAirport: merged.annexBByAirport || {},
+    customClausesByAirport: merged.customClausesByAirport || {},
+    annexAStates: readAnnexAStatesForDraft(),
+  };
+}
+
+export function getServerDraftId(draft = loadClientDraft()) {
+  const id = draft?.serverDraftId;
+  if (id == null || id === "") return null;
+  const n = parseInt(String(id), 10);
+  return Number.isNaN(n) || n <= 0 ? null : n;
+}
+
+export function formatDraftAirportSummary(draftOrPayload = {}) {
+  const cities = Array.isArray(draftOrPayload.selectedCities)
+    ? draftOrPayload.selectedCities
+    : Array.isArray(draftOrPayload.payload?.selectedCities)
+      ? draftOrPayload.payload.selectedCities
+      : [];
+  if (!cities.length) return "No airports";
+  return cities
+    .map((c) => c.city || c.iata || c.name)
+    .filter(Boolean)
+    .join(", ");
+}
+
+export function formatDraftRelativeTime(iso) {
+  if (!iso) return "";
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return "";
+  const diff = Date.now() - t;
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  return `${days}d ago`;
 }
 
 export function getSelectedAirport(selectedCities) {
@@ -241,8 +326,12 @@ export function getSelectedAirportOffice(selectedCities, formData = {}) {
   return "";
 }
 
-export function buildFormDetailsAirportFields(selectedCities, formData = {}) {
-  const airport = getSelectedAirport(selectedCities);
+export function buildFormDetailsAirportFields(
+  selectedCities,
+  formData = {},
+  airportOverride = null,
+) {
+  const airport = airportOverride || getSelectedAirport(selectedCities);
   if (!airport) return {};
   const data = formData?.[airport.airport_id] || {};
   return {
@@ -456,6 +545,261 @@ export function hasValidAircraftForAirport(
   return true;
 }
 
+/** Field groups used by multi-airport copy tools on New SGHA. */
+export const SGHA_COPY_GROUPS = [
+  {
+    id: "flight",
+    label: "Flight type, services & applicable for",
+    fields: [
+      "schedule",
+      "nonschedule",
+      "showServicesFor",
+      "ingredient",
+      "isCargoChecked",
+      "showCompanyDetail",
+      "applicable_for",
+    ],
+  },
+  {
+    id: "company",
+    label: "Company & contact details",
+    fields: [
+      "email",
+      "phone_number",
+      "address_line_1",
+      "address_line_2",
+      "city",
+      "post_code",
+      "state",
+      "country",
+      "pan_card_no",
+      "gstn",
+      "contact_person",
+      "value",
+    ],
+  },
+  {
+    id: "pricing",
+    label: "Rate, template & aircraft options",
+    fields: [
+      "rate",
+      "template_year",
+      "template_name",
+      "selected_aircraft_ids",
+      "selected_aircraft_id",
+      "custom_aircraft_text",
+      "custom_aircraft_region",
+      "custom_aircraft_mtow",
+      "custom_aircraft_limit",
+    ],
+  },
+];
+
+export function airportDetailsUnlocked(data = {}) {
+  const hasFlight = !!(data.schedule || data.nonschedule);
+  const hasService = !!(
+    (data.ingredient && String(data.ingredient).trim()) ||
+    data.isCargoChecked
+  );
+  return hasFlight && hasService;
+}
+
+export function serviceTypesFromAirportData(data = {}) {
+  return {
+    ramp: data.ingredient === "Ramp",
+    comp: data.ingredient === "Comp",
+    cargo: !!data.isCargoChecked,
+  };
+}
+
+export function isAirportDetailsComplete(
+  formData = {},
+  airportId,
+  aircraftOptionsCount = 0,
+) {
+  if (airportId == null) return false;
+  const data = formData?.[airportId] || {};
+  if (!(data.schedule || data.nonschedule)) return false;
+  if (!((data.ingredient && String(data.ingredient).trim()) || data.isCargoChecked)) {
+    return false;
+  }
+  if (!String(data.applicable_for || "").trim()) return false;
+  if (!airportDetailsUnlocked(data)) return false;
+  if (
+    !hasValidAircraftForAirport(formData, airportId, aircraftOptionsCount)
+  ) {
+    return false;
+  }
+  return !!(
+    String(data.company_name || "").trim() &&
+    String(data.email || "").trim() &&
+    String(data.phone_number || "").trim() &&
+    String(data.address_line_1 || "").trim() &&
+    String(data.city || "").trim() &&
+    String(data.post_code || "").trim() &&
+    String(data.state || "").trim() &&
+    String(data.country || "").trim() &&
+    String(data.pan_card_no || "").trim() &&
+    String(data.gstn || "").trim() &&
+    String(data.contact_person || "").trim() &&
+    String(data.rate || "").trim() &&
+    data.template_year != null &&
+    String(data.template_year).trim() !== ""
+  );
+}
+
+/** not_started | in_progress | complete */
+export function getAirportDetailsStatus(
+  formData = {},
+  airportId,
+  aircraftOptionsCount = 0,
+) {
+  if (isAirportDetailsComplete(formData, airportId, aircraftOptionsCount)) {
+    return "complete";
+  }
+  const data = formData?.[airportId] || {};
+  const touched = !!(
+    data.schedule ||
+    data.nonschedule ||
+    data.ingredient ||
+    data.isCargoChecked ||
+    String(data.applicable_for || "").trim() ||
+    String(data.email || "").trim() ||
+    getSelectedAircraftIds(data).length > 0 ||
+    String(data.template_year || "").trim()
+  );
+  return touched ? "in_progress" : "not_started";
+}
+
+export function countCompleteAirports(
+  formData = {},
+  selectedCities = [],
+  aircraftOptionsCount = 0,
+) {
+  if (!Array.isArray(selectedCities) || !selectedCities.length) return 0;
+  return selectedCities.filter((airport) =>
+    isAirportDetailsComplete(
+      formData,
+      airport.airport_id,
+      aircraftOptionsCount,
+    ),
+  ).length;
+}
+
+export function areAllSelectedAirportsComplete(
+  formData = {},
+  selectedCities = [],
+  aircraftOptionsCount = 0,
+) {
+  if (!Array.isArray(selectedCities) || !selectedCities.length) return false;
+  return selectedCities.every((airport) =>
+    isAirportDetailsComplete(
+      formData,
+      airport.airport_id,
+      aircraftOptionsCount,
+    ),
+  );
+}
+
+/**
+ * Copy selected field groups from one airport's form row to others.
+ * Company name is never copied. Returns { formData, previous }.
+ */
+export function copyAirportFormFields({
+  formData = {},
+  sourceId,
+  targetIds = [],
+  groupIds = ["flight", "company", "pricing"],
+} = {}) {
+  const source = formData?.[sourceId] || {};
+  const fields = SGHA_COPY_GROUPS.filter((g) => groupIds.includes(g.id)).flatMap(
+    (g) => g.fields,
+  );
+  const previous = {};
+  const next = { ...formData };
+  targetIds.forEach((targetId) => {
+    if (String(targetId) === String(sourceId)) return;
+    previous[targetId] = { ...(formData[targetId] || {}) };
+    const row = { ...(formData[targetId] || {}) };
+    fields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(source, field)) {
+        row[field] = source[field];
+      } else if (field in source) {
+        row[field] = source[field];
+      } else {
+        // still copy undefined clears? skip missing keys
+      }
+    });
+    // Keep company_name locked on the target
+    if (formData[targetId]?.company_name != null) {
+      row.company_name = formData[targetId].company_name;
+    }
+    row.showServicesFor = !!(row.schedule || row.nonschedule);
+    row.showCompanyDetail = airportDetailsUnlocked(row);
+    next[targetId] = row;
+  });
+  return { formData: next, previous };
+}
+
+export function readAnnexAStates() {
+  return safeParse(localStorage.getItem(ANNEX_A_KEY)) || {};
+}
+
+export function writeAnnexAStates(states) {
+  try {
+    localStorage.setItem(ANNEX_A_KEY, JSON.stringify(states || {}));
+    window.dispatchEvent(new Event("annexAStatesUpdated"));
+  } catch (e) {
+    // ignore
+  }
+}
+
+/** Persist per-airport Annex A service flags; also mirrors active airport to legacy serviceTypes. */
+export function upsertAnnexAServiceTypesForAirport(airportId, serviceTypes, { active = true } = {}) {
+  if (airportId == null) return;
+  const states = readAnnexAStates();
+  const byAirport = {
+    ...(states.serviceTypesByAirport || {}),
+    [String(airportId)]: {
+      ramp: !!serviceTypes?.ramp,
+      comp: !!serviceTypes?.comp,
+      cargo: !!serviceTypes?.cargo,
+    },
+  };
+  const next = {
+    ...states,
+    serviceTypesByAirport: byAirport,
+  };
+  if (active) {
+    next.serviceTypes = byAirport[String(airportId)];
+  }
+  writeAnnexAStates(next);
+  return next;
+}
+
+export function syncAnnexAServiceTypesFromFormAirport(formData = {}, airportId) {
+  if (airportId == null) return null;
+  return upsertAnnexAServiceTypesForAirport(
+    airportId,
+    serviceTypesFromAirportData(formData[airportId] || {}),
+    { active: true },
+  );
+}
+
+export function resolveAnnexAServiceTypes(states = {}, airportId = null) {
+  const key = airportId != null ? String(airportId) : null;
+  if (key && states.serviceTypesByAirport?.[key]) {
+    return states.serviceTypesByAirport[key];
+  }
+  return (
+    states.serviceTypes || {
+      ramp: false,
+      comp: false,
+      cargo: false,
+    }
+  );
+}
+
 export function hasValidHomeAircraftSelection(
   formData = {},
   selectedCities = [],
@@ -573,4 +917,298 @@ export function buildClientMenu(fetchedPages = []) {
   return menu.filter((page, index, list) => {
     return list.findIndex((p) => p.path === page.path) === index;
   });
+}
+
+/** Keys that are not clause/section state on the Annex A localStorage blob. */
+export const ANNEX_A_META_KEYS = [
+  "serviceTypes",
+  "serviceTypesByAirport",
+  "byAirport",
+  "activeAirportId",
+];
+
+export function emptyAgreementDocProgress() {
+  return {
+    main: false,
+    annexA: false,
+    annexB: false,
+    ready: false,
+    submitted: false,
+    submissionId: null,
+    copiedFrom: null,
+    /** Per-doc sequential review cursor: { main|annexA|annexB: { pageIndex, maxUnlocked, sectionKey, totalPages } } */
+    sectionCursor: {},
+  };
+}
+
+export function getAgreementProgress(draft = loadClientDraft()) {
+  const raw = draft?.agreementProgress;
+  return raw && typeof raw === "object" ? { ...raw } : {};
+}
+
+export function getAirportAgreementProgress(
+  airportId,
+  draft = loadClientDraft(),
+) {
+  const key = airportId != null ? String(airportId) : null;
+  if (!key) return emptyAgreementDocProgress();
+  const row = getAgreementProgress(draft)[key];
+  return { ...emptyAgreementDocProgress(), ...(row || {}) };
+}
+
+export function upsertAirportAgreementProgress(airportId, patch = {}) {
+  if (airportId == null) return loadClientDraft();
+  const key = String(airportId);
+  const draft = loadClientDraft() || {};
+  const prev = getAgreementProgress(draft);
+  const nextRow = {
+    ...emptyAgreementDocProgress(),
+    ...(prev[key] || {}),
+    ...patch,
+  };
+  if (nextRow.main && nextRow.annexA && nextRow.annexB) {
+    nextRow.ready = true;
+  }
+  return saveClientDraft({
+    agreementProgress: {
+      ...prev,
+      [key]: nextRow,
+    },
+  });
+}
+
+export function isAirportAgreementReady(airportId, draft = loadClientDraft()) {
+  const p = getAirportAgreementProgress(airportId, draft);
+  return !!(p.ready || (p.main && p.annexA && p.annexB));
+}
+
+export function areAllAirportsAgreementReady(
+  selectedCities = [],
+  draft = loadClientDraft(),
+) {
+  if (!Array.isArray(selectedCities) || selectedCities.length === 0) return false;
+  return selectedCities.every((c) =>
+    isAirportAgreementReady(c.airport_id, draft),
+  );
+}
+
+export function sliceAnnexAAirportState(fullState = {}, airportId = null) {
+  const key = airportId != null ? String(airportId) : null;
+  const byAirport = fullState?.byAirport || {};
+  if (key && byAirport[key] && typeof byAirport[key] === "object") {
+    const sliced = { ...byAirport[key] };
+    if (!sliced.serviceTypes) {
+      sliced.serviceTypes =
+        fullState.serviceTypesByAirport?.[key] ||
+        fullState.serviceTypes || {
+          ramp: false,
+          comp: false,
+          cargo: false,
+        };
+    }
+    return sliced;
+  }
+  // Legacy flat blob = active/global airport state
+  const legacy = { ...fullState };
+  ANNEX_A_META_KEYS.forEach((k) => {
+    if (k !== "serviceTypes") delete legacy[k];
+  });
+  delete legacy.byAirport;
+  delete legacy.serviceTypesByAirport;
+  delete legacy.activeAirportId;
+  return legacy;
+}
+
+export function persistAnnexAAirportState(airportId, airportState = {}) {
+  const key = airportId != null ? String(airportId) : null;
+  const current = readAnnexAStates();
+  const clean = { ...airportState };
+  ANNEX_A_META_KEYS.forEach((k) => {
+    if (k !== "serviceTypes") delete clean[k];
+  });
+  delete clean.byAirport;
+  delete clean.serviceTypesByAirport;
+  delete clean.activeAirportId;
+
+  if (!key) {
+    writeAnnexAStates({ ...current, ...clean });
+    return clean;
+  }
+
+  const byAirport = {
+    ...(current.byAirport || {}),
+    [key]: clean,
+  };
+  const serviceTypesByAirport = {
+    ...(current.serviceTypesByAirport || {}),
+    [key]: clean.serviceTypes || {
+      ramp: false,
+      comp: false,
+      cargo: false,
+    },
+  };
+  writeAnnexAStates({
+    ...clean,
+    byAirport,
+    serviceTypesByAirport,
+    activeAirportId: airportId,
+    serviceTypes: serviceTypesByAirport[key],
+  });
+  return clean;
+}
+
+export function activateAnnexAAirportState(airportId) {
+  const sliced = sliceAnnexAAirportState(readAnnexAStates(), airportId);
+  persistAnnexAAirportState(airportId, sliced);
+  return sliced;
+}
+
+export function copyAnnexAStateBetweenAirports({
+  sourceAirportId,
+  targetAirportIds = [],
+}) {
+  const source = sliceAnnexAAirportState(
+    readAnnexAStates(),
+    sourceAirportId,
+  );
+  const targets = (targetAirportIds || []).filter(
+    (id) => id != null && String(id) !== String(sourceAirportId),
+  );
+  targets.forEach((id) => {
+    persistAnnexAAirportState(id, {
+      ...JSON.parse(JSON.stringify(source)),
+    });
+    // Copied content still needs review; do not mark annexA/ready complete.
+    upsertAirportAgreementProgress(id, {
+      copiedFrom: sourceAirportId,
+    });
+  });
+  return { sourceAirportId, targetAirportIds: targets };
+}
+
+export function getAnnexBSelections(airportId, draft = loadClientDraft()) {
+  const key = airportId != null ? String(airportId) : null;
+  const map = draft?.annexBByAirport || {};
+  if (!key) return null;
+  return map[key] || null;
+}
+
+export function upsertAnnexBSelections(airportId, selections = {}) {
+  if (airportId == null) return loadClientDraft();
+  const key = String(airportId);
+  const draft = loadClientDraft() || {};
+  const prev = draft.annexBByAirport || {};
+  return saveClientDraft({
+    annexBByAirport: {
+      ...prev,
+      [key]: {
+        ...(prev[key] || {}),
+        ...selections,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+  });
+}
+
+/**
+ * Copy Annex B aircraft/charge picks. Match aircraft by model (or id).
+ * Returns { copied, unmatched } where unmatched are source rows with no target match.
+ */
+export function copyAnnexBSelectionsBetweenAirports({
+  sourceAirportId,
+  targetAirportId,
+  sourceFormData = {},
+  targetFormData = {},
+  sourceSelections = null,
+  targetAircraftOptions = [],
+}) {
+  const sourceSel =
+    sourceSelections ||
+    getAnnexBSelections(sourceAirportId) || {
+      selectedAircraftIds: getSelectedAircraftIds(
+        sourceFormData?.[sourceAirportId] || {},
+      ),
+      selectedAdditionalChargeIds:
+        sourceFormData?.[sourceAirportId]?.selected_additional_charge_ids || [],
+      otherAircraft: {
+        name: sourceFormData?.[sourceAirportId]?.custom_aircraft_text || "",
+        region: sourceFormData?.[sourceAirportId]?.custom_aircraft_region || "",
+        mtow: sourceFormData?.[sourceAirportId]?.custom_aircraft_mtow || "",
+        limit: sourceFormData?.[sourceAirportId]?.custom_aircraft_limit || "",
+      },
+    };
+
+  const sourceHome =
+    getHomeAircraftSelections(sourceFormData, [
+      { airport_id: sourceAirportId },
+    ]) || [];
+  const unmatched = [];
+  const matchedIds = [];
+
+  (sourceSel.selectedAircraftIds || []).forEach((rawId) => {
+    const id = String(rawId);
+    if (id === OTHER_AIRCRAFT_SELECT_VALUE) {
+      matchedIds.push(OTHER_AIRCRAFT_SELECT_VALUE);
+      return;
+    }
+    const snap =
+      sourceHome.find((s) => String(s.selected_aircraft_id) === id) || null;
+    const model = String(
+      snap?.Aircraft_model || snap?.Aircraft_name || snap?.Category_name || "",
+    )
+      .trim()
+      .toLowerCase();
+    const byId = (targetAircraftOptions || []).find(
+      (a, i) => aircraftOptionRowId(a, i) === id,
+    );
+    if (byId) {
+      matchedIds.push(id);
+      return;
+    }
+    const byModel = model
+      ? (targetAircraftOptions || []).find((a) => {
+          const label = [
+            a.Aircraft_model,
+            a.Aircraft_name,
+            a.Category_name,
+          ]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          return label.includes(model) || model.includes(
+            String(a.Aircraft_model || "").toLowerCase(),
+          );
+        })
+      : null;
+    if (byModel) {
+      matchedIds.push(aircraftOptionRowId(byModel));
+      return;
+    }
+    unmatched.push(
+      snap || {
+        selected_aircraft_id: id,
+        Aircraft_name: id,
+      },
+    );
+  });
+
+  const nextSel = {
+    selectedAircraftIds: [...new Set(matchedIds)],
+    selectedAdditionalChargeIds: [
+      ...(sourceSel.selectedAdditionalChargeIds || []),
+    ],
+    otherAircraft: { ...(sourceSel.otherAircraft || {}) },
+  };
+  upsertAnnexBSelections(targetAirportId, nextSel);
+  // Copied Annex B still needs Finish/review; do not mark annexB/ready complete.
+  upsertAirportAgreementProgress(targetAirportId, {
+    copiedFrom: sourceAirportId,
+  });
+  return { copied: nextSel, unmatched };
+}
+
+export function airportChipLabel(airport) {
+  if (!airport) return "Airport";
+  const city = airport.city || airport.name || "Airport";
+  return airport.iata ? `${city} (${airport.iata})` : city;
 }

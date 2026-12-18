@@ -33,9 +33,13 @@ const CompanyAircraftRoutes = require("./Routes/CompanyAircraftRoutes");
 const SghaTemplateContentRoutes = require("./Routes/SghaTemplateContentRoutes");
 const TemplateYearsRoutes = require("./Routes/TemplateYearsRoutes");
 const ClientAnnexASubmissionRoutes = require("./Routes/ClientAnnexASubmissionRoutes");
+const SghaDraftRoutes = require("./Routes/SghaDraftRoutes");
 const ClientAnnexBSubmissionRoutes = require("./Routes/ClientAnnexBSubmissionRoutes");
 const ClientCatalogRoutes = require("./Routes/ClientCatalogRoutes");
 const CommentNotificationRoutes = require("./Routes/CommentNotificationRoutes");
+const SubmissionCustomClauseRoutes = require("./Routes/SubmissionCustomClauseRoutes");
+const SghaWorkflowRoutes = require("./Routes/SghaWorkflowRoutes");
+const TemplateFieldRoutes = require("./Routes/TemplateFieldRoutes");
 const PdfUploadsRoutes = require("./Routes/PdfUploadsRoutes");
 const ensureCommentSchema = require("./services/ensureCommentSchema");
 
@@ -43,6 +47,9 @@ const ensureCommentSchema = require("./services/ensureCommentSchema");
 require("./NewModels/SubmissionEditHistory");
 require("./NewModels/CommentSession");
 require("./NewModels/CommentNotification");
+require("./NewModels/SghaDraft");
+require("./NewModels/SubmissionCustomClause");
+require("./NewModels/TemplateField");
 
 // Import association initializer
 const createUserAssociations = require("./Flow/UserAssociations");
@@ -121,8 +128,12 @@ app.use("/sgha_template_content", SghaTemplateContentRoutes);
 app.use("/template_years", TemplateYearsRoutes);
 app.use("/api/client", ClientAnnexASubmissionRoutes);
 app.use("/api/client", ClientAnnexBSubmissionRoutes);
+app.use("/api/client", SghaDraftRoutes);
 app.use("/api/client", ClientCatalogRoutes);
 app.use("/api/client", CommentNotificationRoutes);
+app.use("/api/client", SubmissionCustomClauseRoutes);
+app.use("/api/sgha-workflow", SghaWorkflowRoutes);
+app.use("/api/template-fields", TemplateFieldRoutes);
 app.use("/api/pdf-uploads", PdfUploadsRoutes);
 
 // Test DB connection

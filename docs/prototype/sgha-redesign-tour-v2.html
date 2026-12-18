@@ -1,0 +1,1843 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SGHA Redesign Tour</title>
+<style>
+/* Palette: IndoThai orange + purple on soft neutrals. Layout: tour panel left, scaled live app right. */
+:root{
+  --orange:#EE8A2D; --orange-soft:#FEF2E6; --orange-deep:#C96A12;
+  --purple:#7B3F98; --purple-soft:#F4EAF9;
+  --ink:#1C1A22; --muted:#6B6775; --line:#E7E3EC; --bg:#F5F3F8; --panel:#FFFFFF;
+  --green:#2E9E6B; --green-soft:#E6F5EE; --amber:#B7700F; --amber-soft:#FFF3DC;
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:14px}
+button{font-family:inherit;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--purple);outline-offset:2px}
+
+.tour{display:grid;grid-template-columns:400px minmax(0,1fr);height:100%}
+.panel{background:var(--panel);border-right:1px solid var(--line);padding:30px 32px;overflow-y:auto;display:flex;flex-direction:column;gap:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px}
+.brand i{width:28px;height:28px;border-radius:8px;background:var(--orange);display:grid;place-items:center;color:#fff;font-style:normal;font-size:14px}
+.eyebrow{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase;font-weight:600}
+.panel h1{font-size:27px;line-height:1.15;margin:0;text-wrap:balance;letter-spacing:-.01em}
+.panel p.lead{margin:0;color:var(--muted);line-height:1.55;font-size:14.5px}
+.cmp{display:grid;gap:8px}
+.cmp div{border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}
+.cmp .t{background:#F3F1F6;color:#4b4756}
+.cmp .u{background:var(--orange-soft);color:#5a3410}
+.cmp b{display:block;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:2px}
+.nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.nav button{height:44px;border-radius:10px;border:1px solid var(--line);background:#F3F1F6;font-weight:600;font-size:14px}
+.nav button.go{background:var(--orange);border-color:var(--orange);color:#fff}
+.nav button:disabled{opacity:.45;cursor:default}
+.list{display:grid;gap:4px}
+.list button{display:flex;align-items:center;gap:12px;text-align:left;border:0;background:transparent;border-radius:10px;padding:9px 10px;font-size:14px;color:var(--ink)}
+.list button:hover{background:#F7F5FA}
+.list button.on{background:#F0EDF4;font-weight:600}
+.feat{border:1px solid var(--line);border-radius:12px;padding:4px;margin-bottom:8px}
+.list button.fh{width:100%;display:flex;align-items:center;gap:8px;font-weight:700;padding:10px 10px}
+.list button.fh em{margin-left:auto;font-style:normal;font-weight:500;font-size:12px;color:var(--muted)}
+.list button.fh.cur b{color:var(--orange-deep)}
+.fh .fc{width:14px;color:var(--muted)}
+.fl2{display:grid;gap:2px;padding:2px 0 4px 8px}
+.list i{width:22px;height:22px;border-radius:50%;background:#ECE9F0;display:grid;place-items:center;font-style:normal;font-size:11px;font-weight:700;color:var(--muted);flex:none}
+.list button.on i{background:var(--orange);color:#fff}
+
+.right{display:flex;flex-direction:column;min-width:0;min-height:0}
+.bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px;flex-wrap:wrap}
+.seg{display:inline-flex;background:#E9E6EE;border-radius:10px;padding:3px}
+.seg button{border:0;background:transparent;padding:8px 16px;border-radius:8px;font-weight:600;font-size:13px;color:var(--muted)}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.seg button.on.upd{background:var(--orange);color:#fff}
+.tg{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);user-select:none}
+.tg input{accent-color:var(--orange);width:16px;height:16px}
+.stage{flex:1;min-height:0;display:grid;place-items:center;padding:0 22px;overflow:hidden}
+.holder{position:relative}
+.scaler{transform-origin:top left;position:absolute;top:0;left:0}
+.cap{margin:14px 22px 20px;padding:12px 16px;border-radius:12px;background:#fff;border:1px solid var(--line);display:flex;gap:12px;align-items:flex-start;line-height:1.5;font-size:14px}
+.cap .tag{flex:none;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:6px;margin-top:1px}
+.cap .tag.ex{background:#ECE9F0;color:#4b4756}
+.cap .tag.up{background:var(--orange);color:#fff}
+
+/* ---------- the app being prototyped ---------- */
+.app{width:1120px;height:740px;background:#FAFAFB;border-radius:12px;box-shadow:0 8px 40px rgba(40,20,60,.16);overflow:hidden;position:relative;display:flex;flex-direction:column;font-size:13px;color:#1c1a22}
+.a-head{height:54px;flex:none;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.07);display:flex;align-items:center;justify-content:space-between;padding:0 22px;z-index:2}
+.logo{font-size:25px;font-weight:800;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.logo svg{width:32px;height:32px}
+.logo .i{color:var(--orange)}.logo .t{color:var(--purple)}
+.a-user{display:flex;align-items:center;gap:12px}
+.a-user .av{width:32px;height:32px;border-radius:50%;background:#E8E6EC}
+.a-user b{display:block;font-size:14px;font-weight:600}
+.a-user span{display:block;font-size:12px;color:var(--orange);margin-top:-1px}
+.a-body{flex:1;display:flex;min-height:0}
+.a-side{width:188px;flex:none;background:#fff;padding-top:26px}
+.nv{display:flex;align-items:center;gap:12px;padding:10px 16px;font-size:14px;color:#2b2833}
+.nv u{width:30px;height:30px;border-radius:8px;background:#F1EFF4;display:grid;place-items:center;text-decoration:none}
+.nv u svg{width:15px;height:15px;stroke:#6b6775;fill:none;stroke-width:1.8}
+.nv.on{background:var(--purple-soft);color:var(--purple)}
+.nv.on u svg{stroke:var(--purple)}
+.a-main{flex:1;min-width:0;padding:18px 26px 16px;display:flex;flex-direction:column;position:relative}
+.crumb{font-size:14px;color:#8a8693;margin-bottom:8px}
+.crumb b{color:#1c1a22;font-weight:600}
+.stp{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.st{display:flex;align-items:center;gap:12px;height:42px;border-radius:9px;padding:0 14px;border:1px solid var(--purple);background:#fff;font-size:13.5px}
+.st i{width:24px;height:24px;border-radius:50%;background:var(--purple);color:#fff;display:grid;place-items:center;font-style:normal;font-size:12px;font-weight:600}
+.st.on{border-color:var(--orange);background:var(--orange-soft)}
+.st.on i{background:var(--orange)}
+.st.done{background:var(--purple-soft)}
+.a-main h2{margin:0 0 4px;font-size:20px;font-weight:600;letter-spacing:-.01em}
+.a-main .sub{margin:0 0 10px;color:#5d5968;font-size:13.5px}
+
+.tools{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;min-height:30px}
+.tools .cnt{font-size:13px;color:#5d5968}.tools .cnt b{color:#1c1a22}
+.lnk{background:none;border:0;color:var(--purple);font-weight:600;font-size:13px;padding:4px 6px;border-radius:6px}
+.lnk:hover{background:var(--purple-soft)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.ac{position:relative;border:1px solid #E6E3EA;background:#FBFBFC;border-radius:6px;height:158px;text-align:center;padding:30px 14px 0;cursor:pointer;display:block;width:100%;font:inherit;color:inherit}
+.ac:hover{border-color:#cfc8d8}
+.ac.sel{border-color:var(--orange);background:var(--orange-soft);box-shadow:0 0 0 1px var(--orange) inset}
+.ac .city{position:absolute;left:0;top:0;background:#F1EFF3;font-size:12px;letter-spacing:.04em;padding:5px 12px;border-bottom-right-radius:12px;color:#444}
+.ac.sel .city{background:#FBE0C7;color:var(--orange-deep)}
+.ac svg.ill{width:76px;height:54px;stroke:#1f1d24;fill:none;stroke-width:1.5}
+.ac .nm{margin-top:10px;font-size:15.5px;line-height:1.35}
+.chk{position:absolute;right:12px;top:12px;width:22px;height:22px;border:1.5px solid #bdb8c6;background:#fff}
+.chk.r{border-radius:50%}.chk.s{border-radius:6px}
+.ac.sel .chk{background:var(--orange);border-color:var(--orange)}
+.ac.sel .chk::after{content:"";position:absolute;left:6px;top:2px;width:6px;height:11px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.a-foot{margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:12px;border-top:1px solid var(--line)}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;min-height:30px}
+.chip{display:inline-flex;align-items:center;gap:6px;background:var(--orange-soft);border:1px solid #F6CFA8;color:#7a4410;border-radius:999px;padding:4px 6px 4px 11px;font-size:12.5px;font-weight:600}
+.chip button{border:0;background:rgba(0,0,0,.08);color:inherit;width:18px;height:18px;border-radius:50%;line-height:1;font-size:12px;padding:0}
+.muted{color:#8a8693;font-size:13px}
+.btns{display:flex;gap:10px;align-items:center}
+.btn{height:40px;border-radius:8px;padding:0 18px;font-size:14px;font-weight:500;border:1px solid var(--purple);background:#fff;color:var(--purple);display:inline-flex;align-items:center;gap:8px}
+.btn.pri{background:var(--orange);border-color:var(--orange);color:#fff}
+.btn.sm{height:32px;padding:0 12px;font-size:13px;border-radius:7px}
+.btn:disabled{opacity:.4;cursor:default}
+.btn.dark{background:#667085;border-color:#667085;color:#fff}
+
+.card{background:#fff;border:1px solid var(--line);border-radius:10px}
+.tabs{display:flex;gap:4px;padding:0 10px;border-bottom:1px solid var(--line);overflow:hidden}
+.tab{border:0;background:transparent;padding:10px 16px 10px;text-align:left;border-bottom:3px solid transparent;margin-bottom:-1px;display:grid;gap:1px;min-width:150px}
+.tab b{font-size:13.5px;color:#444;font-weight:600}
+.tab span{font-size:11.5px;color:#8a8693;display:flex;align-items:center;gap:6px;margin-top:2px}
+.tab.on{background:var(--orange-soft);border-bottom-color:var(--orange)}
+.tab.on b{color:var(--orange-deep)}
+.pill{font-style:normal;font-size:11px;font-weight:600;border-radius:999px;padding:2px 8px;display:inline-block}
+.pill.complete{background:var(--green-soft);color:var(--green)}
+.pill.partial{background:var(--amber-soft);color:var(--amber)}
+.pill.none{background:#EFEDF2;color:#7a7683}
+.form{display:grid;grid-template-columns:repeat(12,1fr);gap:14px 18px;padding:18px 20px 34px}
+.fld{display:flex;flex-direction:column;min-width:0}
+.c3{grid-column:span 3}.c4{grid-column:span 4}.c6{grid-column:span 6}
+.fld.tall{grid-row:span 2}
+.fld.tall .ta{flex:1;min-height:110px;resize:none}
+.inp{width:100%;height:44px;border:1px solid #dccbe7;background:var(--purple-soft);border-radius:6px;padding:0 12px;font-size:13.5px;font-family:inherit;color:#1c1a22}
+.inp::placeholder{color:#8f8a99}
+.inp:focus{outline:2px solid var(--purple);outline-offset:1px;background:#fff}
+.inp.ta{height:auto;padding:10px 12px}
+.inp.locked{display:flex;align-items:center;justify-content:space-between;background:#F6F4F8;border-color:var(--line);color:#8a8693}
+.gate{grid-column:1/-1;border:1px dashed #cfc6da;background:#FBFAFC;color:#6b6775;border-radius:8px;padding:26px;text-align:center;line-height:1.5}
+.scroll{flex:1;min-height:0;overflow-y:auto;padding:18px 4px 10px;margin-top:-8px}
+.fl{font-size:13.5px}
+[hidden]{display:none!important}
+.a-foot .btns{margin-left:auto;flex:none}
+.a-foot>div:first-child{min-width:0;flex:1;flex-wrap:wrap;row-gap:4px}
+.btn{white-space:nowrap}
+.prog{width:80px!important;flex:none}
+/* sequential review */
+.scroll.seq{display:flex;overflow:hidden;padding:6px 2px 4px;margin-top:-4px}
+.reader{flex:1;display:grid;grid-template-columns:215px minmax(0,1fr);gap:14px;min-height:0;width:100%}
+.rail{background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px;overflow-y:auto;min-height:0}
+.rl{display:flex;align-items:center;gap:8px;width:100%;border:0;background:none;text-align:left;padding:6px 8px;border-radius:6px;font-size:12px;color:#33303b}
+.rl .ri{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;font-size:10px;font-weight:700;background:#ECE9F0;color:#6b6775;flex:none}
+.rl.done .ri{background:var(--green);color:#fff}
+.rl.cur{background:var(--orange-soft);font-weight:700}
+.rl.cur .ri{background:var(--orange);color:#fff}
+.rl.lock{color:#a9a4b3;cursor:not-allowed}
+.rmain{display:flex;flex-direction:column;min-width:0;min-height:0}
+.rhead{display:flex;align-items:center;gap:12px;margin-bottom:8px;flex-wrap:wrap}
+.rhead .svcrow{margin:0;gap:12px;font-size:12px}
+.rprog{flex:1;min-width:80px;height:6px;border-radius:99px;background:#ECE9F0}
+.rprog i{display:block;height:100%;background:var(--orange);border-radius:99px}
+.rpage{flex:1;min-height:0;background:#fff;border:1px solid var(--line);border-radius:10px;padding:16px 20px;overflow-y:auto;position:relative}
+.rpage h4{margin:0 0 12px;font-size:15px}
+.rpage p{margin:0 0 10px;line-height:1.5}
+.skl i{display:block;height:9px;border-radius:5px;background:#ECE9F0;margin-bottom:11px}
+.sig{display:grid;grid-template-columns:1fr 1fr;gap:20px;line-height:2.3}
+.rpage .aitems{background:#FCF4EC}
+.rl.sec{font-weight:700}.rl.subr{padding-left:30px;font-weight:400}.rl.subr .ri{width:8px;height:8px;font-size:8px}.rl.subr.cur{font-weight:700}
+/* custom clauses */
+.ccwrap{margin-top:16px}
+.ccadd{display:block;width:100%;padding:10px;border:1.5px dashed var(--orange);border-radius:8px;background:#FFF8F1;color:var(--orange);font-weight:700;font-size:12.5px}
+.ccform{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#FCFBFD;position:relative}
+.ccform h5{margin:0 0 2px;font-size:13px}
+.ccform .ta{min-height:80px;width:100%}
+.ccb{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:10px}
+.cccard{border:1px solid #EBCFA8;background:#FFF8F1;border-radius:10px;padding:10px 14px;margin-bottom:10px;position:relative}
+.cccard p{margin:6px 0 2px!important}
+.cch{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.pill.pend{background:#FFF1D6;color:#8A5A00;border:1px solid #F0D49A}
+.ccn{margin-left:auto;font-style:normal;font-size:10px;font-weight:700;color:#8A5A00;background:#FFF1D6;border-radius:99px;padding:1px 6px}
+.rl .ccn{flex:none}
+/* admin */
+.nv.sub{margin-left:14px;padding:8px 12px}.nv.on0{color:#2b2833}
+.atabs{display:flex;gap:6px;margin:6px 0 8px;border-bottom:1px solid var(--line)}
+.at{padding:7px 12px;font-weight:600;color:#8a8594;font-size:12.5px}.at.on{color:var(--orange-deep);background:var(--orange-soft);border-bottom:2px solid var(--orange)}
+.at em{font-style:normal;font-size:10.5px;color:#fff;border-radius:5px;padding:1px 6px;margin-left:4px}
+.b1{background:#E9A93B}.b2{background:#3469D4}.b3{background:#2E9E6B}.b4{background:#D6483F}.b5{background:#3AA0D8}
+.afbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px}
+.fake{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:4px 10px;background:#F4F1F8;margin-left:6px;color:#33303b}
+.fchip{border:1px solid #EBCFA8;background:#FFF8F1;color:#8A5A00;border-radius:99px;padding:4px 12px;font-weight:600;font-size:12px;position:relative}
+.fchip em{font-style:normal;background:#EE8A2D;color:#fff;border-radius:99px;padding:0 6px;margin-left:4px}
+.atb th{background:#E4EAFB;font-size:12px}.atb td{font-size:12px;vertical-align:top}
+.atb .dt{font-size:11px;max-width:190px}.atb td.ex{color:#D6483F;width:22px;text-align:center}
+.ar[data-act]{cursor:pointer}.ar.open{background:#FBF9FD}
+.arx>td{background:#FAF8FC;padding:12px 14px!important}
+.ap{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.apc{background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.apc h5,.accw h5{margin:0 0 6px;font-size:13px}.apc ul{margin:0;padding-left:16px;line-height:1.7;font-size:11.5px}
+.accw{margin-top:12px;position:relative;background:#fff;border:1px solid #EBCFA8;border-radius:8px;padding:10px 12px}
+.accw h5 em{font-style:normal;font-weight:500;color:#6b6775;margin-left:8px;font-size:11.5px}
+.acl{border-top:1px solid var(--line);padding:8px 0}.acl:first-of-type{border-top:0}
+.acl-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.acl p{margin:4px 0;line-height:1.45;font-size:12px}.strike{text-decoration:line-through;color:#8d8896}
+.acl-a{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.inp.sm{width:80px;height:28px;padding:2px 8px}.inp.rs{flex:1;min-width:200px;height:28px;padding:2px 8px}
+.acl .ta{width:100%;min-height:54px}
+.btn.sm{height:28px;padding:0 12px;font-size:12px}.btn.dng{color:#C0392B;border-color:#E8B4AE}
+.pill.ok2{background:var(--green-soft);color:var(--green)}.pill.no2{background:#FCE7E4;color:#C0392B}
+/* template builder */
+.tgrid{display:grid;grid-template-columns:104px minmax(0,1fr) 100px;gap:12px;flex:1;min-height:0;margin-top:6px}
+.tyr .yr{font-size:15px;margin-bottom:6px}.yc{border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px;background:#fff;font-weight:600;font-size:12px}.yc.on{background:var(--purple-soft);color:var(--purple)}
+.tmid{display:flex;flex-direction:column;min-width:0;min-height:0}
+.tst{display:flex;gap:6px;margin-bottom:6px;font-size:11px}.tst span{flex:1;background:var(--purple-soft);border:1px solid #D9B9EA;border-radius:8px;padding:6px 8px}.tst span.on{background:var(--orange-soft);border-color:var(--orange)}
+.tsc{padding-top:4px;margin-top:0}
+.hrow{display:flex;gap:10px}.ph2{background:#F2E9F6;border-radius:6px;padding:8px 10px;height:34px}
+.edbox{border:1px solid var(--line);border-radius:8px;background:#fff;position:relative}
+.tbar{display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid var(--line);background:#F7F5FA;font-size:12px;position:relative;flex-wrap:wrap}
+.tbar .sep{width:1px;height:18px;background:var(--line)}.tbar .tl{color:#6b6775;font-size:11px}
+.insf{border:1px solid var(--orange);color:var(--orange-deep);background:#FFF8F1;border-radius:6px;padding:3px 9px;font-weight:700;font-size:11.5px;position:relative}
+.edt{padding:8px 12px;max-height:200px;overflow:auto}.tp{margin:0 0 9px;line-height:1.55;font-size:12.5px}
+.brace{font-family:ui-monospace,Menlo,monospace;background:#FDECEC;color:#B03A2E;border-radius:4px;padding:0 3px;font-size:11.5px}
+.chipf{display:inline-block;background:#F4EAF9;color:var(--purple);border:1px solid #D9B9EA;border-radius:6px;padding:0 7px;font-weight:600;font-size:12px;margin:0 2px;position:relative}
+.pick{position:absolute;top:34px;left:150px;width:290px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(40,20,60,.2);padding:8px;z-index:6}
+.pl2{max-height:140px;overflow:auto;margin:6px 0}.pi{display:flex;justify-content:space-between;width:100%;border:0;background:none;padding:7px 8px;border-radius:6px;text-align:left;font-size:12px}.pi:hover{background:var(--purple-soft)}.pi.new{color:var(--orange-deep);font-weight:700;border-top:1px solid var(--line);border-radius:0}
+.nfm{position:relative}.nfm .inp,.nfm .sel{width:100%;height:30px}.prev{margin-top:8px;font-size:11.5px;color:#5d5968}
+.note{margin-top:8px;background:#E6F5EE;color:#1f6f4a;border-radius:6px;padding:6px 10px;font-size:12px}
+.fpanel{margin-top:12px;background:#F7F5FA;border:1px solid var(--line);border-radius:10px;padding:10px 12px;position:relative}
+.fpanel h5{margin:0 0 8px;font-size:13px}.fpanel h5 em{font-style:normal;color:#6b6775;font-weight:500;margin-left:6px}
+.ftb td,.ftb th{font-size:11.5px;padding:5px 7px;white-space:nowrap}.inp.fn{width:100%}.sel.sm{height:28px;font-size:11.5px}
+.vrow{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;font-size:12px}.vrow .ph{background:#F2E9F6;border-radius:6px;padding:6px 10px;flex:1;color:#8d8896}
+.tpal{display:flex;flex-direction:column;gap:6px}.pa{background:#fff;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:11.5px}
+/* final */
+.fgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fc2{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;position:relative}
+.fc2 ul{margin:8px 0 6px;padding-left:18px;line-height:1.55;font-size:12px}
+.fc2 .tdy{margin:8px 0 0;font-size:12.5px;color:#5d5968;line-height:1.5}
+.fch{display:flex;gap:10px;align-items:center;font-size:13px}
+.fn{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--purple);color:#fff;display:inline-grid;place-items:center;font-size:11px;font-weight:700;flex:none;margin-right:6px}
+.lane{display:flex;gap:14px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:12px}
+.ln{width:56px;font-weight:700;color:var(--purple);flex:none}
+.nodes{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.arr{color:#a9a4b3}
+.nd{display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#FCFBFD;font-size:12px;max-width:150px;text-align:left;position:relative}
+.nd i{font-style:normal;width:18px;height:18px;border-radius:50%;background:var(--purple);color:#fff;display:grid;place-items:center;font-size:10px;font-weight:700;flex:none}
+.nd.ex i{background:#c9c4d1}.nd.ex{color:#5d5968}
+.nd.f3 i,.nd.f5 i{background:var(--orange)}.nd.f4 i{background:var(--green)}.nd.f2 i{background:#3469D4}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#5d5968;margin-top:6px}.legend .fn{width:18px;height:18px;font-size:10px}
+.asm{margin:0;padding-left:22px;line-height:1.7;font-size:13px}.asm li{margin-bottom:6px}
+.nmodal{max-width:400px;text-align:left}.nic{width:34px;height:34px;border-radius:50%;background:#FFF1D6;color:#8A5A00;display:grid;place-items:center;font-weight:800;font-size:18px;margin-bottom:8px}
+.dmini{display:flex;justify-content:space-between;align-items:center;gap:12px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;background:#fff;font-size:12.5px}
+.lmodal{max-width:480px;text-align:left}
+.dbanner{border:1px solid #EBCFA8;background:#FFF8F1;border-radius:10px;padding:8px 12px;margin-bottom:8px;position:relative}.dbanner .dmini{margin:4px 0 0;padding:5px 10px}.dbanner .dmini .muted:last-child{display:none}.dbanner{padding:6px 12px;margin-bottom:4px}.dbh{display:flex;align-items:center;gap:4px;font-size:12.5px}
+/* drafts */
+.bdg{margin-left:auto;font-style:normal;font-size:11px;font-weight:700;background:var(--orange);color:#fff;border-radius:999px;min-width:20px;height:20px;display:grid;place-items:center;padding:0 6px}
+.nv[data-act]{cursor:pointer}
+.nv.hl{outline-offset:-2px}
+.saved{position:absolute;top:20px;right:26px;font-size:12px;color:var(--green);background:var(--green-soft);border-radius:999px;padding:4px 10px;font-weight:600}
+.dlist{display:grid;gap:12px}
+.dcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.dhead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:10px}
+.dhead b{font-size:15px}
+.daps{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.dap{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:#FBFAFC;border-radius:8px;padding:6px 10px;font-size:12.5px}
+.dfoot{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding-top:10px;font-size:13px}
+.btn.danger{color:#c0392b;border-color:#e7b9b3}
+/* agreement phase */
+.stp.three{grid-template-columns:repeat(3,1fr)}
+button.st{font:inherit;font-size:13.5px;text-align:left;cursor:pointer;color:inherit}
+.dots{display:inline-flex;gap:3px;margin-left:4px}
+.dots u{width:7px;height:7px;border-radius:50%;background:#DDD8E4;display:inline-block}
+.dots u.d{background:var(--green)}
+.loc{display:inline-flex;align-self:flex-start;background:var(--purple-soft);color:var(--purple);border-radius:999px;padding:6px 14px;font-weight:500;margin-bottom:10px}
+.pills{display:flex;gap:10px;padding:12px 16px 4px}
+.pl{padding:8px 16px;border-radius:8px;font-size:14px}
+.pl.on{background:var(--orange);color:#fff}
+.card .inner{padding:10px 14px 14px}
+.acc{border:1px solid var(--line);border-radius:8px;margin-bottom:8px;background:#F7F6F9;overflow:hidden}
+.acc-h{padding:11px 14px;font-weight:700;font-size:12.5px}
+.acc.open{background:#fff}
+.acc.open>.acc-h{background:#8B4F94;color:#fff}
+.acc-b{padding:14px 20px;position:relative}
+.acc-b p{margin:0 0 10px;line-height:1.5}
+.edit{position:absolute;right:18px;top:12px;color:#e0503f;font-weight:500}
+.ahead{background:var(--purple-soft);border-radius:12px;padding:12px;text-align:center;margin-bottom:10px;font-size:13.5px}
+.svcrow{display:flex;gap:18px;justify-content:center;margin-top:8px}
+.svcrow .cb{pointer-events:none}
+.subs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px}
+.sb{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:none;font-size:12px;color:#8a8693;text-align:center}
+.sb i{width:26px;height:26px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-style:normal;background:#fff}
+.sb.on{color:#1c1a22;font-weight:700}
+.sb.on i{background:var(--orange);color:#fff;border-color:var(--orange)}
+.aitems{background:#FCF4EC;border-radius:10px;padding:12px 18px}
+.aitems h4{margin:0 0 8px;font-size:14px}
+.al{display:flex;align-items:flex-start;gap:10px;border:0;background:none;text-align:left;padding:6px 0;font-size:13px;width:100%;color:inherit}
+.al b{font-weight:500;color:#555;min-width:66px}
+.al.d1{padding-left:24px}
+.tb{width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:12px}
+.tb th,.tb td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:middle}
+.tb th{background:#E4EAFB}
+.ch{border:0;background:#F9DEC6;color:#6b3b0a;border-radius:6px;padding:4px 9px;font-size:12px;margin:2px 4px 2px 0}
+.ch:not(.on){background:#EFEDF2;color:#9a95a5;text-decoration:line-through}
+.pp{margin:0 0 10px;color:#444}
+.banner{background:var(--amber-soft);color:#7a4c06;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12.5px}
+.paras{display:flex;gap:6px;margin-bottom:12px;flex-wrap:wrap}
+.pa{border:1px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:12px;color:#6b6775}
+.pa.on{background:var(--orange);border-color:var(--orange);color:#fff}
+.ok{color:var(--green);font-weight:700}
+.sumbox{border:1px solid var(--line);background:#F8F9FB;border-radius:8px;padding:10px 14px;margin-bottom:10px}
+.sumbox h5{margin:0 0 6px;font-size:12.5px}
+.sumbox div{font-size:12.5px;padding:2px 0}
+.svpill{background:#3b92e0;color:#fff;border-radius:999px;padding:4px 12px;font-size:12.5px;font-weight:600;margin-right:6px}
+.modal.wide{width:660px;max-height:620px;overflow:auto}
+.note{font-size:12px;color:#7a4c06;background:var(--amber-soft);border-radius:6px;padding:6px 10px;margin:-2px 0 8px}
+.note.ok2{background:var(--green-soft);color:#1f6f4a}
+.fl{font-size:14px;color:#2b2833;margin-bottom:8px;display:block}
+.fl em{color:#d33;font-style:normal;margin-left:2px}
+.cbs{display:flex;gap:16px;border:1px solid var(--line);border-radius:6px;padding:0 12px;height:44px;align-items:center;background:#fff}
+.cb{display:inline-flex;align-items:center;gap:9px;border:0;background:none;font-size:14px;padding:0}
+.cb s{width:20px;height:20px;border:1.6px solid #b88ad0;border-radius:5px;display:grid;place-items:center;text-decoration:none}
+.cb.on s{background:var(--purple);border-color:var(--purple)}
+.cb.on s::after{content:"";width:5px;height:10px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
+select.sel{width:100%;height:44px;border:1px solid #d6c4e2;background:var(--purple-soft);border-radius:6px;padding:0 12px;font-size:14px;font-family:inherit}
+.ms{position:relative}
+.msb{width:100%;min-height:44px;border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;font-size:14px;color:#8a8693}
+.msb .vals{display:flex;gap:5px;flex-wrap:wrap;color:#1c1a22}
+.vals span{background:var(--purple-soft);color:var(--purple);border-radius:5px;padding:3px 8px;font-size:12px;font-weight:600}
+.menu{position:absolute;top:70px;left:0;right:0;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px rgba(30,20,50,.16);padding:6px;z-index:5}
+.menu .cb{width:100%;padding:9px 8px;border-radius:6px}.menu .cb:hover{background:#F7F5FA}
+
+.copybar{display:flex;align-items:center;gap:10px;margin-bottom:12px;padding:8px 10px;border:1px solid var(--line);background:#fff;border-radius:10px;flex-wrap:wrap}
+.copybar .lbl{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#8a8693;margin-right:4px}
+.copybar .sp{flex:1}
+.prog{width:120px;height:6px;border-radius:99px;background:#ECE9F0;overflow:hidden}
+.prog i{display:block;height:100%;background:var(--green);border-radius:99px}
+
+.overlay{position:absolute;inset:0;background:rgba(24,18,34,.38);display:grid;place-items:center;z-index:20}
+.modal{width:540px;background:#fff;border-radius:14px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.modal h3{margin:0 0 4px;font-size:18px}
+.modal .m-sub{margin:0 0 14px;color:#6b6775;font-size:13px}
+.msec{font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:#8a8693;margin:14px 0 6px;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;border:1px solid var(--line);border-radius:8px;padding:9px 12px;margin-bottom:6px;width:100%;background:#fff;font-size:13.5px;text-align:left}
+.row.on{border-color:var(--orange);background:var(--orange-soft)}
+.row .l{display:flex;align-items:center;gap:10px}
+.secs{display:flex;gap:8px;flex-wrap:wrap}
+.secs .cb{border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.secs .cb.on{border-color:var(--orange);background:var(--orange-soft)}
+.warn{margin-top:10px;background:var(--amber-soft);color:#7a4c06;border-radius:8px;padding:9px 12px;font-size:12.5px;line-height:1.45}
+.m-foot{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.toast{position:absolute;left:50%;bottom:78px;transform:translateX(-50%);background:#26222e;color:#fff;border-radius:10px;padding:10px 14px;display:flex;gap:14px;align-items:center;font-size:13px;z-index:30;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+.toast button{background:none;border:0;color:#FFC48A;font-weight:700;font-size:13px}
+
+/* highlight on changed UI */
+.hl{outline:2px dashed var(--orange);outline-offset:4px;border-radius:8px;position:relative}
+.hl::before{content:attr(data-tag);position:absolute;top:-17px;left:6px;background:var(--orange);color:#fff;font-size:10.5px;font-weight:700;letter-spacing:.04em;padding:2px 7px;border-radius:4px;z-index:6;white-space:nowrap}
+.grid.hl{outline-offset:6px}
+
+/* v2: separate logins, admin creates / client reviews, highlighted client changes */
+.newb{font-style:normal;font-size:10px;font-weight:700;background:var(--orange);color:#fff;border-radius:999px;padding:1px 7px;margin-left:2px}
+.lp-bar{height:40px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:#EFEDF2;border-bottom:1px solid var(--line)}
+.lp-dots{display:flex;gap:6px}.lp-dots u{width:11px;height:11px;border-radius:50%;background:#D5D0DC;display:block}
+.lp-url{flex:1;max-width:520px;background:#fff;border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:12.5px;color:#4b4756}
+.lp{flex:1;display:grid;grid-template-columns:1fr 1fr;min-height:0}
+.lp-art{display:flex;flex-direction:column;justify-content:center;padding:0 60px;gap:12px}
+.lp-art.c{background:linear-gradient(160deg,#FEF2E6,#FBE0C7)}.lp-art.a{background:linear-gradient(160deg,#F4EAF9,#E6D3F0)}
+.lp-art h2{margin:0;font-size:30px;letter-spacing:-.01em}.lp-art p{margin:0;color:#5d5968;line-height:1.55;font-size:15px}
+.lp-form{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;background:#fff}
+.lp-card{width:360px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:24px;box-shadow:0 8px 30px rgba(40,20,60,.08)}
+.lp-card h3{margin:0 0 4px;font-size:20px}
+.lp-links{margin-top:12px;font-size:12.5px;color:var(--purple);text-align:center}
+.lnd{flex:1;display:grid;grid-template-columns:1fr 1fr;position:relative}
+.lnd>div.c,.lnd>div.e{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.lnd .c{background:#FBE0C7}.lnd .e{background:#E6D3F0}
+.lnd small{font-size:16px;color:#5d5968}.lnd b{font-size:40px;font-weight:800;margin-bottom:10px}
+.lnd-lg{position:absolute;top:22px;left:50%;transform:translateX(-50%);background:#fff;border-radius:12px;padding:6px 14px}
+.pipe{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.pp2{font-size:11.5px;padding:5px 10px;border-radius:999px;background:#EFEDF2;color:#6b6775;font-weight:600;border:1px solid transparent}
+.pp2.a{border-color:#D9B9EA}.pp2.c{border-color:#F6CFA8}
+.pp2.done{background:var(--green-soft);color:var(--green)}.pp2.cur{background:var(--orange);color:#fff;border-color:var(--orange)}
+.al.dv-add{background:var(--green-soft);box-shadow:inset 0 0 0 1.5px var(--green);border-radius:6px;padding-left:10px;padding-right:8px;margin:2px 0}
+.al.dv-add .cb.on s{background:var(--green);border-color:var(--green)}
+.al.dv-rem{background:#FCE7E4;box-shadow:inset 0 0 0 1.5px #C0392B;border-radius:6px;padding-left:10px;padding-right:8px;margin:2px 0}
+.al.dv-rem .cb s{border-color:#C0392B;background:#fff}
+.al .dvt{margin-left:auto;font-style:normal;font-size:10.5px;font-weight:700;border-radius:999px;padding:2px 8px;white-space:nowrap;color:#fff;align-self:center}
+.dvt.add{background:var(--green)}.dvt.rem{background:#C0392B}
+.al .lnk{align-self:center;font-size:12px;padding:2px 4px}
+.dvd{margin-left:auto;font-size:10.5px;font-weight:700;display:inline-flex;gap:3px}.dvd .p{color:var(--green)}.dvd .m{color:#C0392B}
+.a-foot .dvd,.tb .dvd{margin:0 4px 0 0;font-size:12px}
+.dvleg{display:flex;gap:14px;align-items:center;font-size:12px;color:#5d5968;margin-bottom:8px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.dvleg>span{display:inline-flex;align-items:center;gap:6px}
+.lgd{width:14px;height:14px;border-radius:4px;display:inline-block}
+.lgd.on{background:var(--purple)}.lgd.add{background:var(--green)}.lgd.rem{background:#FCE7E4;border:2px solid #C0392B}
+.gonecard{margin-top:12px;border:1.5px dashed #E8B4AE;background:#FDF3F2;border-radius:10px;padding:10px 14px;display:grid;gap:3px;font-size:12.5px;color:#7a2a20}
+.addl th{background:#FDECEC}
+
+@media (max-width:980px){
+  .tour{grid-template-columns:1fr;height:auto}
+  .panel{border-right:0;border-bottom:1px solid var(--line)}
+  .right{height:80vh}
+}
+@media (prefers-reduced-motion:no-preference){.ac,.tab,.btn{transition:background .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<div class="tour">
+  <aside class="panel">
+    <div class="brand"><i>S</i>IndoThai SGHA · Redesign tour</div>
+    <div>
+      <div class="eyebrow" id="eyebrow"></div>
+      <h1 id="title"></h1>
+    </div>
+    <p class="lead" id="lead"></p>
+    <div class="cmp">
+      <div class="t"><b>Today</b><span id="today"></span></div>
+      <div class="u"><b>Updated</b><span id="updated"></span></div>
+    </div>
+    <div class="nav">
+      <button id="prev" type="button">Previous</button>
+      <button id="next" type="button" class="go">Next</button>
+    </div>
+    <div>
+      <div class="eyebrow" style="margin-bottom:8px">Features</div>
+      <div class="list" id="list"></div>
+    </div>
+  </aside>
+
+  <main class="right">
+    <div class="bar">
+      <div class="seg" role="group" aria-label="View">
+        <button type="button" id="m-ex">Existing system</button>
+        <button type="button" id="m-up">Updated</button>
+      </div>
+      <label class="tg"><input type="checkbox" id="hlt" checked> Highlight what changed</label>
+    </div>
+    <div class="stage" id="stage">
+      <div class="holder" id="holder"><div class="scaler" id="scaler"><div class="app" id="app"></div></div></div>
+    </div>
+    <div class="cap"><span class="tag" id="captag"></span><span id="captext"></span></div>
+  </main>
+</div>
+
+<script>
+/* ---------------- data ---------------- */
+const AIRPORTS=[
+  {id:'ccu',city:'Kolkata',name:'NSCBI International Airport',code:'CCU',ill:'dome'},
+  {id:'vns',city:'Varanasi',name:'Lal Bahadur Shastri International Airport',code:'VNS',ill:'spire'},
+  {id:'bbi',city:'Bhubaneswar',name:'Biju Patnaik International Airport',code:'BBI',ill:'tier'},
+  {id:'jjr',city:'Jaipur',name:'Jaipur',code:'JJR',ill:'facade'}
+];
+const FT=['Schedule','Non Schedule'];
+const SERVICES=['Ramp','COMP','Cargo'];
+const AUTO_SVC=['Ramp','COMP'];
+const NEWFLOW=()=>S.mode==='updated'&&S.step>=V2;
+const noCargo=a=>S.mode==='updated'?a.filter(v=>v!=='Cargo'):a;
+const APPLICABLE=['Domestic','International'];
+const RATES=['INR','USD'];
+const TEMPLATES=['Standard SGHA 2025','SGHA 2025 with Annex B'];
+const AIRCRAFT=['Narrow-body','Wide-body','Turboprop','Freighter'];
+const GROUPS={
+  ops:{label:'Flight type, services and applicable for',keys:['ft','svc','app']},
+  co:{label:'Company and contact details',keys:['email','phone','a1','a2','city','post','state','country','pan','gstn','other','contact']},
+  com:{label:'Rate, agreement template and aircraft options',keys:['rate','tmpl','ac']}
+};
+const REQ=['ft','svc','app','email','phone','a1','city','post','state','country','pan','gstn','contact','rate','tmpl','ac'];
+const isEmpty=v=>Array.isArray(v)?!v.length:!v;
+
+function illus(k){
+  let b='';
+  if(k==='dome') b='<path d="M3 52H77M14 52V32h52v20M28 32c0-14 24-14 24 0M40 11v8M6 52V30h7v22M67 52V30h7v22M22 44h6v8M52 44h6v8M34 52v-9a6 6 0 0 1 12 0v9"/>';
+  if(k==='spire') b='<path d="M40 3v8M33 18c0-8 14-8 14 0l2 20H31zM22 38h36v14H22zM27 52V42M34 52V42M46 52V42M53 52V42M4 52h72M12 52V36h8v16M60 52V36h8v16"/>';
+  if(k==='tier') b='<path d="M14 52V38h52v14M18 38l5-8h34l5 8M25 30l5-8h20l5 8M31 22l4-8h10l4 8M36 14l4-9 4 9M4 52h72M34 52V42h12v10"/>';
+  if(k==='facade'){b='<path d="M14 52V12h52v40M4 52h72"/>';for(let r=0;r<3;r++)for(let c=0;c<4;c++){b+=`<path d="M${20+c*12} ${22+r*10}v7h6v-7a3 3 0 0 0-6 0z"/>`}}
+  return `<svg class="ill" viewBox="0 0 80 56" aria-hidden="true">${b}</svg>`;
+}
+
+const STEPS=[
+ {t:'Select more than one airport',
+  lead:'The airport cards become checkboxes. A client who operates at several airports picks all of them in one pass.',
+  today:'Cards are radio buttons. Only one airport can be chosen, so the whole flow has to be repeated for every airport.',
+  upd:'Cards are checkboxes. Pick any number of airports, then continue once.'},
+ {t:'See and manage the selection',
+  lead:'A shortcut row and a footer summary keep the selection visible, so nothing is picked by accident or forgotten.',
+  today:'No count, no shortcuts. The Next button stays faded with no hint about why.',
+  upd:'Select all and Clear shortcuts, a live count, removable airport chips and a Next button that says how many agreements it will create.'},
+ {t:'Fill details airport by airport',
+  lead:'Agreement details open as one tab per chosen airport, each with the full SGHA form. As today, the company and commercial fields appear once flight type and services are chosen.',
+  today:'The form handles one airport and shows one tab.',
+  upd:'One tab per airport with a status: Not started, In progress or Complete. Every airport keeps its own flight type, services, company details, rate, template and aircraft options. Try the Bhubaneswar tab to see the fields unlock.'},
+ {t:'Copy details to all airports',
+  lead:'Company and contact details, and often the rate and template, are the same at every airport. A utility bar above the tabs lets the client fill one airport and reuse it.',
+  today:'Every airport form would be typed again from scratch, including address, PAN and GSTN.',
+  upd:'Copy to all airports, Copy to some airports, Copy from another airport and Clear this airport.'},
+ {t:'Choose what to copy, and where',
+  lead:'Copying opens a short dialog. Fields are grouped, so the client can copy company details to every airport and still keep flight type or aircraft options different.',
+  today:'There is no copy feature, so there is nothing to control.',
+  upd:'Pick the field groups and the target airports. Company name stays locked. The dialog warns before overwriting, offers Undo afterwards, and a pop-up then reminds the client to review each airport.'},
+ {t:'Review, then continue once',
+  lead:'The footer tracks completion across all airports and unlocks Continue only when each one has every required field.',
+  today:'Continue to Agreement works for one airport only.',
+  upd:'After a copy, a pop-up reminds the client to still review each airport. Progress such as 3 of 3 complete, a jump to the next unfinished airport, and one SGHA created per chosen airport on Continue.'}
+,
+ {t:'One agreement per airport, in tabs',
+  lead:'Continue to Agreement opens the same three-part agreement, now under one tab per airport. Each tab tracks its own Main Agreement, Annex A and Annex B.',
+  today:'The agreement screen has a single Kolkata tab, so only one airport can be taken through it.',
+  upd:'Airport tabs with a status and three progress dots. Main Agreement, Annex A and Annex B are completed separately for every airport.'},
+ {t:'Copy Annex A from a filled SGHA',
+  lead:'Once one airport has its Annex A done, the others can start from it and then adjust whatever differs.',
+  today:'Every airport would mean ticking and unticking the same Annex A items again.',
+  upd:'Copy from a filled SGHA, or copy to other airports. The copied selection stays editable item by item, and a pop-up reminds the client to still review it.'},
+ {t:'Check the Annex A summary for each airport',
+  lead:'The summary modal still appears before Annex B. After a copy it says where the selection came from, so nothing goes through unchecked.',
+  today:'The summary lists the selected items for the one airport.',
+  upd:'The same summary per airport, with a notice such as Copied from Kolkata, so the client reviews it before continuing. The copy pop-up asks for the same review.'},
+ {t:'Copy Annex B from a filled SGHA',
+  lead:'Annex B follows the same pattern. Selected charge items copy as they are. Aircraft rows copy only where the same model is listed at the target airport.',
+  today:'Charge items and aircraft are selected by hand for the one airport.',
+  upd:'Copy from a filled SGHA, then edit. Aircraft are matched by model, and any that the other airport does not list are called out. A pop-up reminds the client to still review it.'},
+ {t:'Submit all together or one by one',
+  lead:'After the last Annex B section, a review screen lists every airport and what is still missing.',
+  today:'The client submits the single SGHA at the end of Annex B.',
+  upd:'Submit all (enabled when every airport is ready) or submit finished airports individually. Each airport becomes its own SGHA either way.'}
+,
+ {t:'A Drafts section for half-filled SGHAs',
+  lead:'Half-filled SGHAs get their own place in the sidebar, with the airports in each draft, how far each one got, and one Resume button.',
+  today:'Half-filled SGHAs have no section of their own. The Existing view here is a placeholder until I get a screenshot of where they sit today.',
+  upd:'Drafts in the sidebar with a count. One card per draft shows its airports, progress, last saved time and next step, with Resume and Delete.'},
+ {t:'Autosave and Save and exit',
+  lead:'Work is saved as the client goes, and Save and exit makes it explicit. Resuming a draft reopens the same airport and step where they stopped.',
+  today:'These screens only have Back and Continue buttons, and nothing says whether work is saved.',
+  upd:'A Draft autosaved note, a Save and exit button on the details and agreement screens, and Resume from Drafts that returns to the exact spot.'}
+,
+ {t:'When only one airport is chosen',
+  lead:'Pick a single airport and the multi-airport extras step aside, so the flow stays as simple as it is today.',
+  today:'One airport is the only path, shown as a single tab.',
+  upd:'The same single tab. No copy tools, no completion counter, and Next, Back and Continue drop their counts and plurals. Autosave and Save and exit still apply.'},
+ {t:'Single airport: agreement and submit',
+  lead:'With one airport the agreement shows an airport chip instead of a tab bar, and Annex B still ends with Submit SGHA. The review screen is skipped.',
+  today:'Annex B ends with Submit SGHA for the one airport.',
+  upd:'Same ending. An airport chip instead of tabs, no copy tools, and Submit SGHA straight from the last Charges paragraph.'}
+,
+ {t:'Main Agreement, one article per page',
+  lead:'The Main Agreement opens as a reader. Each article gets its own page that fits on screen, and Next section is the only way forward.',
+  today:'Articles are collapsed accordions. The client scrolls, opens each one, then moves on, and nothing stops them skipping ahead.',
+  upd:'One article per page with no scrolling or opening. A section list on the left shows what is done, current and locked, and Next section unlocks the following one.'},
+ {t:'Annex A, one subsection per page',
+  lead:'Annex A has 10 sections of 5 subsections each, 1.1 to 10.5. Every subsection is its own page with its own tick boxes, 50 pages in all.',
+  today:'Only a stepper for section 1 is visible, and the client can jump around it.',
+  upd:'Next section goes 1.1, 1.2 … 1.5, then 2.1 and on to 10.5. The list on the left shows the 10 sections and opens the current one. The last page leads to the Annex A summary.'},
+ {t:'Annex B charges, in order',
+  lead:'Annex B charges has 20 subsections, 1.1 to 1.20, each on its own page. The two tables sit on 1.1 and 1.2.',
+  today:'Charges are tabs that can be opened in any order, and the first one carries both tables on one long page.',
+  upd:'Next section moves through 1.1 to 1.20 in order. The last page ends in Review and submit, or Submit SGHA for a single airport.'},
+ {t:'Progress and locked sections',
+  lead:'Locked sections stay visible, so the client knows what is ahead, but they open only when reached. Earlier sections can always be revisited.',
+  today:'Nothing shows how many sections are left in a part.',
+  upd:'A Section 6 of 13 counter with a progress bar, a list with Done, Current and Locked states, and a Previous section button.'},
+ {t:'Each airport walks through its own sections',
+  lead:'In a multi-airport SGHA, copying fills in the selections, but every airport still goes through every section one by one. This is my assumption, so please confirm it.',
+  today:'One airport at a time, so the question does not arise.',
+  upd:'Position is kept per airport tab and in drafts. A copied airport starts at section 1 with its selections already filled in.'}
+,
+ {t:'Propose a custom clause',
+  lead:'On any page of the Main Agreement, Annex A or Annex B, the client can propose an extra clause for that section, so the agreement can be customised without emails to the admin.',
+  today:'The client can only accept the standard text. Anything extra is agreed outside the portal.',
+  upd:'A Propose a custom clause button sits at the bottom of every page. It opens a title and text form inline.'},
+ {t:'Pending admin approval',
+  lead:'A proposed clause is added under the section it belongs to and marked as pending, so it is clear it is not yet part of the agreement.',
+  today:'Not possible today.',
+  upd:'The clause shows a Pending admin approval badge with Edit and Withdraw. The section list shows +1 on that page and a counter shows the total.'},
+ {t:'Works in Annex A and Annex B too',
+  lead:'The same button appears on every Annex A subsection and every Annex B charges page, and more than one clause can be added to a page.',
+  today:'Not possible today.',
+  upd:'Clauses are numbered C1, C2 and so on per part. The final clause number, for example 1.11 or 1.12, is assigned by admin on approval.'},
+ {t:'Review and admin approval',
+  lead:'Custom clauses travel with the SGHA. Review and submit shows how many each airport has, and admin approves or declines them. This flow is my assumption, so please confirm it.',
+  today:'Nothing on the review screen about extra terms.',
+  upd:'A Custom clauses column shows the count and an Awaiting admin tag. The SGHA is submitted as usual and stays pending until admin has decided on the clauses.'}
+,
+ {t:'Admin: spot submissions with custom clauses',
+  lead:'Now the admin side. In the Submission inbox, submissions that carry client-proposed clauses are flagged, so they are not missed among the 48 pending ones.',
+  today:'The inbox shows no sign of extra terms. Admin would only find out by opening each submission, or by email.',
+  upd:'A Custom clauses column shows the count per submission, and a Custom clauses to review filter narrows the list.'},
+ {t:'Admin: review the proposed clauses',
+  lead:'Opening a submission with the + control shows the usual SGHA details, then a new section listing every proposed clause with where it was added.',
+  today:'The expanded row shows SGHA details, submission info, pricing and status only.',
+  upd:'Each clause shows its title, the part and section it belongs to, and the full text the client wrote, with a Needs a decision tag.'},
+ {t:'Admin: approve, edit or decline each clause',
+  lead:'Admin decides clause by clause. Approving assigns the final clause number, editing changes the wording first, and declining needs a reason the client will see.',
+  today:'Not possible today.',
+  upd:'Approve with a final number such as 2.4 or 1.1.5, Edit then approve, or Decline with a reason. Any decision can be changed until the submission is approved.'},
+ {t:'Admin: approve the submission',
+  lead:'The submission can be approved only when every clause has a decision. Approved clauses join the agreement and the client is told the outcome. This flow is my assumption, so please confirm it.',
+  today:'Approve and reject apply to the whole submission only.',
+  upd:'The footer counts the decisions and enables Approve submission once all are made. The client sees the approved clauses with their final numbers, and the reasons for any declined.'}
+,
+ {t:'Template builder: fields instead of curly braces',
+  lead:'In the Template builder, a value that changes per agreement, such as a charge percentage, is now a plain-language field shown as a chip, not typed as code.',
+  today:'Admin types text like {{technical_landing_handling_charge}} by hand. The name must match the Variables list exactly, and a typo breaks it without any warning.',
+  upd:'Fields appear as chips with readable names such as Technical landing handling charge. Existing {{ }} text is converted automatically, and nothing needs typing in code.'},
+ {t:'Template builder: insert a field from a list',
+  lead:'A new Insert field button in the editor toolbar opens a searchable list of the fields that already exist.',
+  today:'Admin has to remember the exact variable name, type it in braces, then add it to the Variables section below.',
+  upd:'Pick a field and it is inserted into the text at once. Search by name, no syntax to remember.'},
+ {t:'Template builder: create a field in plain words',
+  lead:'If the field does not exist yet, admin creates it right there by answering three simple questions.',
+  today:'A new variable means inventing a snake_case name and keeping it consistent everywhere.',
+  upd:'Give it a name, choose Percentage, Number, Amount, Text or Date, and optionally a default. The technical name is created behind the scenes, and a preview shows how it will read.'},
+ {t:'Template builder: manage fields in one place',
+  lead:'The Variables box at the bottom becomes a Fields list that is easy to scan and safe to edit.',
+  today:'Variables are a list of code names with a default value box.',
+  upd:'Each field shows its name, type, where its value comes from (company pricing or a default) and how often it is used. Renaming changes it everywhere, and a field in use cannot be deleted by mistake.'},
+{t:'Client: choose airports',lead:'The first screen of the final client flow, with every change already in place. Select airports and carry on through the whole submission.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Client: airport details',lead:'Details are filled airport by airport in tabs, with copy tools and autosave.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Client: agreement',lead:'The agreement as one page at a time, with the section list, progress, copy tools and the option to propose a custom clause.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Client: review and submit',lead:'Every airport in one table, with custom clause counts, and the choice to submit all together or one by one.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Client: drafts',lead:'Half-filled SGHAs are saved automatically and wait in Drafts.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Admin: submission inbox',lead:'Flagged submissions, the proposed clauses, and approve, edit or decline for each, ending in approval of the submission.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Admin: template builder',lead:'Templates use plain-language fields instead of curly braces.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'},
+{t:'Decisions to confirm',lead:'The assumptions made along the way, in one place, to confirm or change.',today:'These screens have no Existing version. Use the earlier steps to compare with today.',upd:'Every change from the earlier steps is combined here, fully clickable, with no highlights.'}
+,
+ {t:'Login: prompt to resume a draft',
+  lead:'When a client logs in and has unfinished SGHAs, a pop-up offers to pick one up straight away.',
+  today:'Drafts are not surfaced. The client has to remember to look for half-filled SGHAs.',
+  upd:'A Welcome back pop-up shows the latest drafts with Resume, a link to all drafts, and Start a new SGHA to carry on as normal.'},
+ {t:'New SGHA: continue your draft',
+  lead:'Whenever the client opens New SGHA, the latest draft is offered at the top so they do not start a duplicate by mistake.',
+  today:'New SGHA always starts empty, with no hint that a draft exists.',
+  upd:'A Continue a draft card shows the latest draft, where it stopped and what is next, with Continue and a link to all drafts. These two changes are also in the final screens.'}
+,
+ {t:'Client login page',
+  lead:'Clients get their own login page at their own address. It is the link IndoThai sends them, and it only opens the Client portal.',
+  today:'Everyone lands on one page that asks Are you Client or Are you Employee, and is sent on from there.',
+  upd:'A client-only login page with its own address. No role chooser and no employee option. Signing in goes straight to the Submission inbox.'},
+ {t:'Admin login page',
+  lead:'Employees and admins sign in on a separate page that clients never see.',
+  today:'The employee login is reached from the same Are you Client or Employee page that clients use.',
+  upd:'An admin-only login page with its own address, bookmarked by staff. Signing in opens the Admin portal: Create SGHA, Drafts, Submission inbox and Templates.'},
+ {t:'Admin: create an SGHA for a client',
+  lead:'The flow is flipped. IndoThai creates the SGHA and the client reviews it. The admin starts by picking the client.',
+  today:'The client clicks New SGHA and fills in everything themselves.',
+  upd:'Create SGHA in the Admin portal. Pick the client, then the airports and details as in the multi-airport steps, which are now done by the admin. Next jumps to those steps.'},
+ {t:'Admin: send it to the client',
+  lead:'When the agreement is ready, the admin sends it to the client with an optional note and a review-by date.',
+  today:'There is no hand-off. The client submits straight into the Submission inbox.',
+  upd:'Send to client notifies the client by email and locks the SGHA. The admin’s ticks become IndoThai’s proposal, which every client change is compared with. Recall is possible until the client submits. Try Send.'},
+ {t:'Client: one Submission inbox',
+  lead:'Everything the client has lives on one page, the Submission inbox. SGHAs to review, submitted ones and completed ones are listed together.',
+  today:'The client menu has New SGHA and My Submissions as separate pages, and every SGHA starts from an empty form.',
+  upd:'My Submissions is removed. One Submission inbox with tabs for All, To review, Submitted and Completed. Open any row to review it or see where it stands, and Back to all submissions returns to the list. Try opening the Completed one.'},
+ {t:'Client: start from IndoThai’s selections',
+  lead:'The client walks the same one-page-at-a-time agreement, with every tick already set by IndoThai. Ramp and COMP are filled automatically.',
+  today:'Tick boxes start in a default state, so nothing shows what was proposed or what the client chose.',
+  upd:'A banner explains that the ticks are IndoThai’s proposal, and a legend shows the three states: ticked by IndoThai, added (green box) and unchecked (red box). Try ticking and unticking items.'},
+ {t:'Unchecking a service highlights it',
+  lead:'When the client unticks something IndoThai proposed, the point does not just go blank. It stays in place and is highlighted.',
+  today:'An unticked box looks like every other unticked box, so a removal is easy to miss.',
+  upd:'The point stays in place inside a red box, with Undo. No strikethrough and no extra label. The section list shows −1 next to that subsection.'},
+ {t:'Ticking a service changes its colour too',
+  lead:'Ticking something IndoThai did not propose is marked the same way, in green.',
+  today:'A newly ticked box looks the same as one that was already ticked.',
+  upd:'The point sits inside a green box, labelled Added by you, with Undo. Counts such as +1 −1 appear on the section list, the airport tab and the footer.'},
+ {t:'Summary shows only the changes',
+  lead:'Before Annex B, the Annex A summary opens on what the client changed, not on every ticked item.',
+  today:'The summary lists every selected item, so the changes are buried.',
+  upd:'Your changes is the default view, with Everything one click away. If nothing changed, the airport is accepted as IndoThai sent it.'},
+ {t:'Client: submit changes or accept as sent',
+  lead:'At the end, each airport is either submitted with changes or accepted as sent.',
+  today:'The client submits a new SGHA. There is nothing to compare it with.',
+  upd:'Each airport shows its Annex A and Annex B changes and custom clauses. Submit changes or Accept as sent per airport, or Submit all. The status moves to Changes submitted.'},
+ {t:'One status line for the round trip',
+  lead:'Both sides see the same status, and it is clear whose turn it is.',
+  today:'Pending, In Progress, Completed and so on, all set by the admin after the client submits.',
+  upd:'IndoThai drafts, Sent to client, Client reviewing, Changes submitted, IndoThai reviews, Completed, plus Returned when the admin sends it back. The inbox tabs follow the same statuses.'},
+ {t:'Admin: review the client’s changes',
+  lead:'The admin sees exactly what the client changed, in the same colours, and decides.',
+  today:'The admin opens a submission and compares it with the template by eye.',
+  upd:'Each submission lists added and unchecked items for Annex A and Annex B, plus custom clauses. Accept and complete, or Return to client with a note. Try both.'},
+ {t:'Cargo removed',
+  lead:'IndoThai does not handle cargo, so Cargo is no longer offered anywhere in the SGHA.',
+  today:'Services For has Ramp, COMP and Cargo, and Cargo flows into Annex A, Annex B and the inbox.',
+  upd:'Only Ramp and COMP remain, in the form, the agreement, the summaries and the inbox. Cargo is gone from every Updated screen in the tour, including the earlier steps.'},
+ {t:'Ramp and COMP filled automatically',
+  lead:'Nobody has to pick services any more. Both are always part of the SGHA.',
+  today:'A flight type and at least one service must be ticked before company details, rate, template and aircraft unlock.',
+  upd:'Ramp and COMP are ticked and locked automatically. Choosing a flight type is enough to unlock the rest of the form. Tick a flight type on Varanasi to see it.'},
+ {t:'Additional services removed',
+  lead:'The additional services and charges block is no longer part of the SGHA.',
+  today:'Annex B carries an additional services and charges table that is ticked for every airport.',
+  upd:'Annex B covers the Annex A services and the aircraft only. The additional services table, its selections and its PDF section are removed.'}
+];
+const V2=42;
+
+/* ---------------- state ---------------- */
+const blank=()=>({ft:[],svc:[],app:'',email:'',phone:'',a1:'',a2:'',city:'',post:'',state:'',country:'',pan:'',gstn:'',other:'',contact:'',rate:'INR',tmpl:'',ac:[]});
+const full=()=>({...blank(),ft:['Schedule'],svc:['Ramp'],app:'Domestic',email:'ops.india@example.com',phone:'+91 98765 43210',a1:'Plot 12, Airport Road',city:'Mumbai',post:'400099',state:'Maharashtra',country:'India',pan:'AABCS1234F',gstn:'27AABCS1234F1Z5',contact:'Anita Rao',tmpl:'Standard SGHA 2025',ac:['Narrow-body','Wide-body']});
+const reqKeys=()=>NEWFLOW()?REQ.filter(k=>k!=='svc'):REQ;
+const complete=d=>reqKeys().every(k=>!isEmpty(d[k]));
+const touched=d=>reqKeys().some(k=>k!=='rate'&&!isEmpty(d[k]));
+const status=d=>complete(d)?['complete','Complete']:touched(d)?['partial','In progress']:['none','Not started'];
+const groupHas=(d,g)=>GROUPS[g].keys.some(k=>k!=='rate'&&!isEmpty(d[k]));
+let S={mode:'updated',step:0,hl:true,screen:'choose',selected:[],active:'ccu',data:{},modal:null,toast:null,acOpen:false,snap:null,agr:{},summary:false,amodal:null,drafts:[],draftId:null,confirmDel:null,seq:false,custom:false,ccForm:null,notice:null,login:false,rd:false,adm:{open:null,dec:{},done:false},tpl:null};
+let toastTimer=null;
+
+const FMAP={32:1,33:3,34:22,35:23,36:11,37:25,38:31,39:null};
+const KS=()=>S.final&&S.k!=null?S.k:S.step;
+function preset(i){
+  if(i>=32&&i<40){const k=FMAP[i];
+    if(k==null){S.step=i;S.final=true;S.k=null;S.screen='final';S.mode='updated';S.selected=[];return;}
+    preset(k);S.k=k;S.step=i;S.final=true;S.mode='updated';S.seq=true;S.custom=true;S.rd=true;if(i===32)S.login=true;return;}
+  S.final=false;S.k=null;
+  const three=['ccu','vns','bbi'];
+  S.step=i;S.modal=null;S.notice=null;S.login=false;S.rd=i>=40;S.toast=null;S.acOpen=false;S.snap=null;S.agr={};S.summary=false;S.amodal=null;S.drafts=seedDrafts();S.draftId=null;S.confirmDel=null;S.seq=i>=15;S.custom=i>=20;S.ccForm=null;S.adm={open:null,dec:{},done:false};S.tpl=tplInit();
+  S.data={ccu:blank(),vns:blank(),bbi:blank(),jjr:blank()};
+  S.role=null;S.showAddl=false;S.v2=v2Init();
+  if(i>=V2){presetV2(i);return;}
+  if(i<=0){S.screen='choose';S.selected=[];}
+  else if(i===1){S.screen='choose';S.selected=three.slice();}
+  else if(i<=5){
+    S.screen='details';S.selected=three.slice();S.active='ccu';
+    S.data.ccu=full();
+    if(i<=4){S.data.vns={...blank(),ft:['Schedule'],svc:['Ramp'],app:'Domestic'};}
+    if(i===4){S.modal={mode:'to',src:'ccu',targets:['vns','bbi'],sec:{ops:true,co:true,com:true}};}
+    if(i===5){S.notice={kind:'details',cities:['Varanasi','Bhubaneswar']};S.data.vns=full();S.data.bbi={...full(),svc:['Ramp','Cargo'],app:'International',ac:['Wide-body','Freighter']};S.active='bbi';}
+  } else if(i===11){S.screen='drafts';S.selected=[];}
+  else if(i===12){
+    S.screen='details';S.selected=three.slice();S.active='vns';S.draftId='d1';
+    S.data={ccu:full(),vns:{...blank(),ft:['Schedule'],svc:['Ramp'],app:'Domestic'},bbi:blank(),jjr:blank()};
+  } else if(i>=40){
+    S.screen='choose';S.selected=[];S.login=i===40;
+  } else if(i>=32){
+    S.screen='final';S.selected=[];
+  } else if(i>=28){
+    S.screen='tpl';S.selected=[];
+    if(i===29)S.tpl.picker=true;
+    if(i===30){S.tpl.picker=true;S.tpl.newOpen=true;S.tpl.nf={name:'Late payment charge',type:'Percentage',def:''};}
+  } else if(i>=24){
+    S.screen='admin';S.selected=[];
+    S.adm={open:i>=25?'r3':null,dec:{},done:false};S.admScroll=i>=25;
+    if(i===26)S.adm.dec={a1:{d:'approved',no:'2.4'},a2:{d:'edit',no:'1.1.5',text:'The Handling Company shall provide a named representative to meet crew at the aircraft door on request, within 15 minutes of on-block time.'},a3:{d:'declined',reason:'Late payment terms are fixed in the pricing schedule.'}};
+    if(i===27)S.adm.dec={a1:{d:'approved',no:'2.4'},a2:{d:'approved',no:'1.1.5',edited:true,text:'The Handling Company shall provide a named representative to meet crew at the aircraft door on request, within 15 minutes of on-block time.'},a3:{d:'declined',reason:'Late payment terms are fixed in the pricing schedule.'}};
+  } else if(i>=20){
+    S.selected=['ccu','vns','bbi'];
+    S.data={ccu:full(),vns:full(),bbi:{...full(),svc:['Ramp','Cargo'],app:'International',ac:['Wide-body','Freighter']},jjr:blank()};
+    ['ccu','vns','bbi'].forEach(x=>S.agr[x]=mkAgr());
+    S.screen='agreement';S.active='ccu';
+    const A=S.agr,fin=(g,k,n)=>{g.pos[k]=n-1;g.max[k]=n-1;},at=(g,k,p)=>{g.part=k;g.pos[k]=p;g.max[k]=p;};
+    const T1='Ground power',X1='The Handling Company shall make ground power units available at no additional charge for turnarounds under 90 minutes.';
+    if(i===20){at(A.ccu,'main',2);S.ccForm={key:'main:2',title:T1,text:X1};S.ccScroll=true;}
+    if(i===21){at(A.ccu,'main',2);A.ccu.cc=[{id:1,part:'main',pos:2,title:T1,text:X1,status:'pending'}];}
+    if(i===22){Object.assign(A.ccu,{mainDone:true});fin(A.ccu,'main',13);at(A.ccu,'A',0);
+      A.ccu.cc=[{id:1,part:'main',pos:2,title:T1,text:X1,status:'pending'},{id:2,part:'A',pos:0,title:'Meet and greet',text:'The Handling Company shall provide a named representative to meet crew at the aircraft door on request.',status:'pending'},{id:3,part:'A',pos:0,title:'Crew transport',text:'Crew transport to the terminal within 15 minutes of on-block time.',status:'pending'}];}
+    if(i===23){const done={mainDone:true,aDone:true,bDone:true,aSel:SEL_A.slice(),bItems:SEL_A.slice(),bAir:['A320-200']};
+      Object.assign(A.ccu,done,{cc:[{id:1,part:'main',pos:2,title:T1,text:X1,status:'pending'},{id:2,part:'A',pos:0,title:'Meet and greet',text:'x',status:'pending'},{id:3,part:'B',pos:5,title:'Late payment charge',text:'x',status:'pending'}]});
+      Object.assign(A.vns,done);Object.assign(A.bbi,{mainDone:true,aDone:true});S.screen='review';}
+  } else if(i>=15){
+    S.selected=['ccu','vns','bbi'];
+    S.data={ccu:full(),vns:full(),bbi:{...full(),svc:['Ramp','Cargo'],app:'International',ac:['Wide-body','Freighter']},jjr:blank()};
+    ['ccu','vns','bbi'].forEach(x=>S.agr[x]=mkAgr());
+    S.screen='agreement';S.active='ccu';
+    const A=S.agr,fin=(g,k,n)=>{g.pos[k]=n-1;g.max[k]=n-1;},at=(g,k,p)=>{g.part=k;g.pos[k]=p;g.max[k]=p;};
+    if(i===15||i===18){at(A.ccu,'main',i===15?2:5);}
+    if(i===16){A.ccu.mainDone=true;fin(A.ccu,'main',13);at(A.ccu,'A',7);}
+    if(i===17){Object.assign(A.ccu,{mainDone:true,aDone:true,aSel:SEL_A.slice()});fin(A.ccu,'main',13);fin(A.ccu,'A',50);at(A.ccu,'B',1);}
+    if(i===19){Object.assign(A.ccu,{mainDone:true,aDone:true,aSel:SEL_A.slice()});fin(A.ccu,'main',13);fin(A.ccu,'A',50);at(A.ccu,'B',1);
+      A.vns.mainDone=true;fin(A.vns,'main',13);Object.assign(A.vns,{aSel:SEL_A.slice(),from:'ccu'});at(A.vns,'A',0);S.active='vns';}
+  } else if(i===13){
+    S.screen='details';S.selected=['ccu'];S.active='ccu';S.data={ccu:full(),vns:blank(),bbi:blank(),jjr:blank()};
+  } else if(i===14){
+    S.screen='agreement';S.selected=['ccu'];S.active='ccu';S.data={ccu:full(),vns:blank(),bbi:blank(),jjr:blank()};
+    S.agr={ccu:{...mkAgr(),mainDone:true,aDone:true,aSel:SEL_A.slice(),bItems:SEL_A.slice(),bAir:['A320-200'],part:'B',bPara:4}};
+  } else {
+    S.selected=three.slice();
+    S.data={ccu:full(),vns:full(),bbi:{...full(),svc:['Ramp','Cargo'],app:'International',ac:['Wide-body','Freighter']},jjr:blank()};
+    three.forEach(x=>S.agr[x]=mkAgr());
+    S.screen='agreement';S.active='ccu';
+    const A=S.agr;
+    A.ccu.mainDone=true;
+    if(i>=7){Object.assign(A.ccu,{aSel:SEL_A.slice(),aDone:true});A.vns.mainDone=true;A.vns.part='A';S.active='vns';}
+    if(i===8){Object.assign(A.vns,{aSel:SEL_A.slice(),from:'ccu'});S.summary=true;}
+    if(i===9)S.notice={kind:'B',cities:['Varanasi']};
+    if(i>=9){Object.assign(A.ccu,{bDone:true,bItems:SEL_A.slice(),bAir:['A320-200','ATR 72-600']});Object.assign(A.vns,{aSel:SEL_A.slice(),from:'ccu',aDone:true,part:'B'});}
+    if(i===10){Object.assign(A.vns,{bDone:true,bItems:SEL_A.slice(),bAir:['A320-200'],bFrom:'ccu'});Object.assign(A.bbi,{mainDone:true,aDone:true,part:'B'});S.screen='review';S.active='ccu';}
+  }
+}
+
+/* ---------------- helpers ---------------- */
+const $=s=>document.querySelector(s);
+const ap=id=>AIRPORTS.find(a=>a.id===id);
+const hl=(n,tag)=>S.hl&&!S.final&&S.mode==='updated'&&S.step===n?` hl" data-tag="${tag}`:'';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LOCK='<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#8a8693" stroke-width="2" style="vertical-align:-2px"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+
+const LOGO=`<div class="logo"><svg viewBox="0 0 32 32"><g fill="none" stroke-width="2"><circle cx="16" cy="9" r="4" stroke="#EE8A2D"/><circle cx="9" cy="19" r="4" stroke="#7B3F98"/><circle cx="23" cy="19" r="4" stroke="#7B3F98"/></g></svg><span><span class="i">Indo</span><span class="t">Thai</span></span></div>`;
+const IC={home:'M3 21V9l6-4v16M9 21V12h9v9',menu:'M4 6h16M4 12h16M4 18h16',draft:'M6 3h9l3 3v15H6zM9 9h6M9 13h4',doc:'M6 3h9l3 3v15H6zM9 13h6',fhr:'M8 4h8v3H8zM6 6h12v15H6z',money:'M12 3v18M16 7c0-2-8-2-8 1s8 2 8 5-8 3-8 1',doc2:'M6 3h9l3 3v15H6zM9 11h6M9 15h6',tpl:'M6 3h9l3 3v15H6z',ppl:'M5 20a4 4 0 0 1 8 0M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6',inbox:'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5'};
+/* Updated view: the admin builds the SGHA (create, copy, drafts), the client reviews it. */
+function roleNow(){
+  return NEWFLOW()&&S.role||'client';
+}
+function navAttr(name,role,upd){
+  if(!upd)return '';
+  const a=(act,v)=>` data-act="${act}" data-v="${v}" role="button" tabindex="0"`;
+  if(S.step<V2)return ['New SGHA','Drafts'].includes(name)?a('navgo',name):'';
+  if(role==='client')return name==='Submission inbox'?a('gostep',46):'';
+  const t={'New SGHA':44,'Drafts':11,'Submission inbox':52,'Templates':28}[name];
+  return t!=null?a('gostep',t):'';
+}
+function shell(main,active){
+  active=active||'New SGHA';
+  const upd=S.mode==='updated',role=roleNow(),admin=upd&&role==='admin';
+  let items;
+  if(admin){
+    items=[['Home',IC.home],['New SGHA',IC.menu],['Drafts',IC.draft,S.drafts.length],['Submission inbox',IC.inbox],['Templates',IC.tpl],['Clients',IC.ppl],['Pricing',IC.money]];
+    main=main.replace(/<b>New SGHA<\/b>/g,'<b>Create SGHA</b> <span class="muted">for Singapore Airlines</span>').replace(/New SGHA/g,'Create SGHA')
+      .replace(/Review and submit/g,'Review and send').replace(/Submit all \(/g,'Send all to client (').replace(/Submit SGHA ✓/g,'Send to client ✓').replace(/>Submit ([A-Z]{3})</g,'>Send $1<')
+      .replace('Submit every airport together once all are ready, or submit finished airports one by one. Each airport becomes its own SGHA.','Send every airport to the client together once all are ready, or send finished airports one by one. Each airport becomes its own SGHA for the client to review.');
+  } else if(NEWFLOW()){
+    items=[['Home',IC.home],['Submission inbox',IC.inbox,2],['My FHRs',IC.fhr],['My Tariffs',IC.money],['My Invoices',IC.doc2],['Agreements',IC.doc2]];
+    if(active==='New SGHA'||active==='Drafts')active='Submission inbox';
+    main=main.replace(/New SGHA/g,'Submission inbox');
+  } else {
+    items=[['Home',IC.home],['New SGHA',IC.menu]];
+    if(upd)items.push(['Drafts',IC.draft,S.drafts.length]);
+    items.push(['My Submissions',IC.doc],['My FHRs',IC.fhr],['My Tariffs',IC.money],['My Invoices',IC.doc2],['Agreements',IC.doc2]);
+  }
+  const label=n=>admin&&n==='New SGHA'?'Create SGHA':n;
+  const nav=items.map(n=>`<div class="nv${n[0]===active?' on':''}${n[0]==='Drafts'?hl(11,'New: Drafts'):''}"${navAttr(n[0],role,upd)}><u><svg viewBox="0 0 24 24"><path d="${n[1]}"/></svg></u>${label(n[0])}${n[2]!=null?`<em class="bdg">${n[2]}</em>`:''}</div>`).join('');
+  const user=admin?'<b>Admin User</b><span>IndoThai · Admin</span>':'<b>Singapore Airlines</b><span>Client</span>';
+  return `<div class="a-head">${LOGO}<div class="a-user"><div class="av"></div><div>${user}</div></div></div>
+  <div class="a-body"><div class="a-side">${nav}</div>
+  <div class="a-main">${main}</div></div>`;
+}
+function stepper(screen,plural){
+  const c=screen==='choose';
+  return `<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>New SGHA</b></div>
+  <div class="stp"><div class="st ${c?'on':'done'}"><i>${c?1:'✓'}</i>Choose airport${plural?'s':''}</div><div class="st ${c?'':'on'}"><i>2</i>Agreement details</div></div>`;
+}
+
+/* ---------------- the SGHA form (shared by existing and updated) ---------------- */
+function formHTML(d,ro){
+  const auto=NEWFLOW();
+  const open=d.ft.length&&(auto||d.svc.length);
+  const cbs=(arr,vals,act)=>vals.map(v=>`<button type="button" class="cb${arr.includes(v)?' on':''}" ${ro?'tabindex="-1" style="pointer-events:none"':`data-act="${act}" data-v="${v}"`}><s></s>${v}</button>`).join('');
+  const inp=(k,label,ph,req,cls)=>`<div class="fld ${cls}"><label class="fl" for="f-${k}">${label}${req?'<em>*</em>':''}</label><input class="inp" id="f-${k}" ${ro?'readonly tabindex="-1"':`data-f="${k}"`} value="${esc(d[k])}" placeholder="${ph}" autocomplete="off"></div>`;
+  const sel=(k,label,opts,ph,req,cls)=>`<div class="fld ${cls}"><label class="fl" for="f-${k}">${label}${req?'<em>*</em>':''}</label><select class="sel" id="f-${k}" ${ro?'disabled':`data-f="${k}"`}><option value="">${ph}</option>${opts.map(v=>`<option${d[k]===v?' selected':''}>${v}</option>`).join('')}</select></div>`;
+  const acVals=d.ac.length?`<span class="vals">${d.ac.map(v=>`<span>${v}</span>`).join('')}</span>`:'Select aircraft options';
+  const menu=(!ro&&S.acOpen)?`<div class="menu">${AIRCRAFT.map(v=>`<button type="button" class="cb${d.ac.includes(v)?' on':''}" data-act="acopt" data-v="${v}"><s></s>${v}</button>`).join('')}</div>`:'';
+  let h=`<div class="fld c4"><span class="fl">Flight Type</span><div class="cbs">${cbs(d.ft,FT,'ft')}</div></div>
+    ${auto?`<div class="fld c4${hl(54,'Removed: Cargo')}${hl(55,'New: filled automatically')}"><span class="fl">Services For ${LOCK}</span><div class="cbs" style="background:#F6F4F8">${AUTO_SVC.map(v=>`<span class="cb on" style="pointer-events:none"><s></s>${v}</span>`).join('')}<i class="pill complete" style="margin-left:auto">Automatic</i></div></div>`
+      :`<div class="fld c4"><span class="fl">Services For</span><div class="cbs">${cbs(d.svc,noCargo(SERVICES),'svc')}</div></div>`}
+    ${sel('app','Applicable for',APPLICABLE,'Please select',true,'c4')}`;
+  if(!open){
+    return h+`<div class="gate">${auto?'Choose a flight type to unlock company details, rate, template and aircraft options for this airport. Ramp and COMP are included automatically.':'Choose a flight type and at least one service to unlock company details, rate, template and aircraft options for this airport.'}</div>`;
+  }
+  h+=`<div class="fld c4"><span class="fl">Company Name<em>*</em> ${LOCK}</span><div class="inp locked"><span>Singapore Airlines</span>${LOCK}</div></div>
+    ${inp('email','Email','Enter email',true,'c4')}${inp('phone','Phone Number','Enter Phone No.',true,'c4')}
+    ${inp('a1','Address line 1','Enter Address line 1',true,'c6')}${inp('a2','Address line 2','Enter Address line 2',false,'c6')}
+    ${inp('city','City','Enter city',true,'c3')}${inp('post','Post Code','Enter post code',true,'c3')}${inp('state','State','Enter state',true,'c3')}${inp('country','Country','Enter country',true,'c3')}
+    ${inp('pan','Pan card No.','Enter PAN',true,'c3')}${inp('gstn','Gstn.','Enter GSTN',true,'c3')}
+    <div class="fld c6 tall"><label class="fl" for="f-other">Other Details</label><textarea class="inp ta" id="f-other" ${ro?'readonly tabindex="-1"':'data-f="other"'}>${esc(d.other)}</textarea></div>
+    ${inp('contact','Contact Person','Enter contact person',true,'c3')}${sel('rate','Rate',RATES,'Select',true,'c3')}
+    ${sel('tmpl','Agreement Template',TEMPLATES,'Please select',true,'c3')}
+    <div class="fld c3 ms"><span class="fl">Aircraft options<em>*</em></span><button type="button" class="msb" ${ro?'tabindex="-1" style="pointer-events:none"':'data-act="actoggle"'}><span>${acVals}</span><span>⌄</span></button>${menu}</div>`;
+  return h;
+}
+
+/* ---------------- existing system (static) ---------------- */
+function existingHTML(){
+  if(S.step>=32&&S.step<40)return finalHTML();
+  if(S.step>=28&&S.step<40)return tplHTML();
+  if(S.step>=24&&S.step<40)return adminHTML();
+  if((S.step>=6&&S.step<=10)||S.step===14||(S.step>=15&&S.step<40))return exAgreement();
+  if(S.step===11)return exDrafts();
+  if(S.screen==='choose'){
+    const cards=AIRPORTS.map(a=>`<div class="ac" style="cursor:default"><div class="city">${a.city}</div><span class="chk r"></span>${illus(a.ill)}<div class="nm">${a.name} (${a.code})</div></div>`).join('');
+    return shell(`${stepper('choose',false)}<h2>Choose airport</h2><p class="sub">Select the airport this agreement is for, then continue to company and service details.</p>
+      <div class="grid">${cards}</div>
+      <div class="a-foot"><span></span><div class="btns"><button class="btn" type="button" tabindex="-1">← Back to Home</button><button class="btn pri" type="button" disabled>Next: Agreement details →</button></div></div>`);
+  }
+  const ex=S.step===55?{...blank(),app:'Domestic'}:{...full(),phone:'',tmpl:'',ac:[]};
+  return shell(`${stepper('details',false)}<h2>Agreement details</h2><p class="sub">Enter flight type, services, aircraft categories, and company details for the selected airport.</p>
+    <div class="scroll"><div class="card"><div class="tabs"><div class="tab on" style="min-width:230px"><b>Kolkata</b><span>NSCBI International Airport (CCU)</span></div></div>
+    <div class="form">${formHTML(ex,true)}</div></div></div>
+    <div class="a-foot"><span></span><div class="btns"><button class="btn dark" type="button" tabindex="-1">← Back to Choose airport</button><button class="btn pri" type="button" disabled>Continue to Agreement →</button></div></div>`);
+}
+
+/* ---------------- updated system (interactive) ---------------- */
+function chooseHTML(){
+  const n=S.selected.length;
+  const cards=AIRPORTS.map(a=>{const on=S.selected.includes(a.id);
+    return `<button type="button" class="ac${on?' sel':''}" data-act="toggle" data-id="${a.id}" aria-pressed="${on}"><span class="city">${a.city}</span><span class="chk s"></span>${illus(a.ill)}<div class="nm">${a.name} (${a.code})</div></button>`}).join('');
+  const chips=n?S.selected.map(id=>`<span class="chip">${ap(id).city} (${ap(id).code})<button type="button" data-act="remove" data-id="${id}" aria-label="Remove ${ap(id).city}">×</button></span>`).join(''):'<span class="muted">No airports selected yet</span>';
+  return shell(`${stepper('choose',true)}${draftBanner()}<h2>Choose airports</h2><p class="sub">Select one or more airports. You will fill in the agreement details for each of them next.</p>
+    <div class="tools"><span class="cnt"><b>${n}</b> of ${AIRPORTS.length} selected</span>
+    <span class="${hl(1,'New: shortcuts')}"><button class="lnk" type="button" data-act="all">Select all</button><button class="lnk" type="button" data-act="none" ${n?'':'disabled style="opacity:.4"'}>Clear</button></span></div>
+    <div class="grid${hl(0,'New: multi-select')}">${cards}</div>
+    <div class="a-foot"><div class="chips${hl(1,'New: selection summary')}">${chips}</div>
+    <div class="btns"><button class="btn" type="button" tabindex="-1">← Back to Home</button><button class="btn pri" type="button" data-act="next" ${n?'':'disabled'}>Next: Agreement details${n>1?` (${n})`:''} →</button></div></div>`);
+}
+
+function detailsHTML(){
+  const sel=S.selected, d=S.data[S.active], done=sel.filter(id=>complete(S.data[id])).length;
+  const tabs=sel.map(id=>{const a=ap(id),[k,l]=status(S.data[id]);
+    return `<button type="button" class="tab${id===S.active?' on':''}" data-act="tab" data-id="${id}"><b>${a.city}</b><span>${a.code} <i class="pill ${k}">${l}</i></span></button>`}).join('');
+  const a=ap(S.active);
+  const next=sel.find(id=>!complete(S.data[id]));
+  const pct=Math.round(done/sel.length*100);
+  const can=touched(d);
+  return shell(`${stepper('details',true)}<h2>Agreement details</h2><p class="sub">Fill in the details for each selected airport. Use the copy tools to reuse what you have entered.</p>
+    <div class="copybar${hl(3,'New: copy tools')}"${single()?' hidden':''}><span class="lbl">Copy tools</span>
+      <button class="btn sm pri" type="button" data-act="copyall" ${can?'':'disabled'}>Copy ${a.code} to all airports</button>
+      <button class="btn sm" type="button" data-act="copysome" ${can?'':'disabled'}>Copy to some airports…</button>
+      <button class="btn sm" type="button" data-act="copyfrom">Copy from another airport…</button>
+      <span class="sp"></span><button class="lnk" type="button" data-act="clear">Clear ${a.code}</button></div>
+    <div class="scroll"><div class="card"><div class="tabs${single()?hl(13,'Single airport: one tab, no copy tools'):hl(2,'New: one tab per airport')}">${single()?`<div class="tab on" style="min-width:230px"><b>${a.city}</b><span>${a.name} (${a.code})</span></div>`:tabs}</div>
+    <div class="form">${formHTML(d,false)}</div></div></div>
+    <div class="a-foot${hl(5,'New: completion tracking')}"><div style="display:flex;align-items:center;gap:12px"${single()?' hidden':''}><div class="prog"><i style="width:${pct}%"></i></div><span><b>${done} of ${sel.length}</b> airports complete</span>${next&&next!==S.active?`<button class="lnk" type="button" data-act="tab" data-id="${next}">Go to ${ap(next).city}</button>`:''}</div>
+    <div class="btns"><button class="btn${hl(12,'New: Save and exit')}" type="button" data-act="saveexit">Save and exit</button><button class="btn dark" type="button" data-act="back">← Back to Choose airport${single()?'':'s'}</button><button class="btn pri" type="button" data-act="continue" ${done===sel.length?'':'disabled'}>Continue to Agreement${single()?'':` (${sel.length})`} →</button></div></div>
+    ${savedTag()}${modalHTML()}${S.toast?`<div class="toast"><span>${esc(S.toast)}</span>${S.snap?'<button type="button" data-act="undo">Undo</button>':''}</div>`:''}`);
+}
+
+function modalHTML(){
+  const m=S.modal; if(!m) return '';
+  const others=S.selected.filter(id=>id!==S.active);
+  const to=m.mode==='to';
+  const srcId=to?S.active:m.src, src=srcId?S.data[srcId]:null;
+  const tgtIds=to?m.targets:[S.active];
+  const groups=Object.keys(GROUPS).filter(k=>m.sec[k]);
+  const overwrite=tgtIds.filter(id=>groups.some(g=>groupHas(S.data[id],g)));
+  const ok=groups.length&&tgtIds.length&&src&&touched(src);
+  const rows=others.map(id=>{const [k,l]=status(S.data[id]),on=to?m.targets.includes(id):m.src===id;
+    return `<button type="button" class="row${on?' on':''}" data-act="${to?'mtarget':'msrc'}" data-id="${id}"><span class="l"><span class="cb${on?' on':''}"><s></s></span><b>${ap(id).city}</b> ${ap(id).code}</span><i class="pill ${k}">${l}</i></button>`}).join('');
+  const secs=Object.keys(GROUPS).map(g=>`<button type="button" class="row${m.sec[g]?' on':''}" data-act="msec" data-k="${g}"><span class="l"><span class="cb${m.sec[g]?' on':''}"><s></s></span>${GROUPS[g].label}</span></button>`).join('');
+  return `<div class="overlay"><div class="modal${hl(4,'New: copy dialog')}" role="dialog" aria-label="Copy details">
+    <h3>${to?`Copy ${ap(S.active).city} details to other airports`:`Copy details into ${ap(S.active).city}`}</h3>
+    <p class="m-sub">${to?'Choose which fields to copy and which airports receive them.':'Choose the airport to copy from and which fields to bring over.'} Company name is locked and never changes. After copying you will be asked to review each airport.</p>
+    <div class="msec"><span>Fields to copy</span></div>${secs}
+    <div class="msec"><span>${to?'Copy to':'Copy from'}</span>${to?`<button class="lnk" type="button" data-act="mall">${m.targets.length===others.length?'Clear':'Select all'}</button>`:''}</div>
+    ${rows}
+    ${overwrite.length?`<div class="warn">${overwrite.map(id=>ap(id).city).join(' and ')} already ${overwrite.length>1?'have':'has'} details in these groups. Copying will overwrite them. You can undo right after.</div>`:''}
+    <div class="m-foot"><button class="btn" type="button" data-act="mclose">Cancel</button><button class="btn pri" type="button" data-act="mapply" ${ok?'':'disabled'}>${to?`Copy to ${m.targets.length} airport${m.targets.length===1?'':'s'}`:'Copy details'}</button></div></div></div>`;
+}
+
+/* ---------------- agreement phase ---------------- */
+const ANNEX_A=[
+ {sub:'1.1',title:'Representation',items:[
+   {id:'1.1.1.1',t:'Provide',d:1},
+   {id:'1.1.1.2',t:"Arrange for financial guarantee to facilitate the Carrier's activities with third party(ies)",d:1},
+   {id:'1.1.2',t:'Liaise with local authorities',d:0},
+   {id:'1.1.3',t:'Indicate that the Handling Company is acting as handling agent for the Carrier',d:0},
+   {id:'1.1.4',t:"Inform all interested parties concerning schedules of the Carrier's Aircraft",d:0}]},
+ {sub:'1.2',title:'Administrative Functions',items:[
+   {id:'1.2.1',t:'Establish and maintain local procedures',d:0},
+   {id:'1.2.2',t:'Take action on communications addressed to the Carrier.',d:0},
+   {id:'1.2.3.1',t:'Prepare, forward, file and retain for a period [as specified in Annex B],',d:0},
+   {id:'1.2.3.1.1',t:'Messages, documents',d:1},
+   {id:'1.2.3.1.2',t:'Reports, statistics',d:1},
+   {id:'1.2.3.2',t:'perform other administrative duties [as specified in Annex B] in the following areas:',d:0}]},
+ {sub:'1.3',title:'Supervision and/or Coordination',items:[
+   {id:'1.3.1',t:'Supervise the services performed for the Carrier',d:0},
+   {id:'1.3.2',t:'Coordinate with other handling parties',d:0}]},
+ {sub:'1.4',title:'Station Management',items:[
+   {id:'1.4.1',t:'Station management for the Carrier',d:0},
+   {id:'1.4.2',t:'Provide a station manager',d:0}]}
+];
+const ALLA=ANNEX_A.flatMap(s=>s.items.map(i=>i.id));
+const PARTIAL_A=['1.1.1.2','1.2.3.2'];
+const SEL_A=ALLA.filter(x=>!PARTIAL_A.includes(x));
+const ROW={
+  'A320-200':{name:'Airbus A320',region:'International',motw:78000,lim:15000000},
+  'ATR 72-600':{name:'ATR 72',region:'Domestic',motw:23000,lim:5000000},
+  'B777-300ER':{name:'Boeing 777',region:'International',motw:351500,lim:25000000},
+  'A321-200':{name:'Airbus A321',region:'International',motw:93500,lim:15000000}
+};
+const AC_ROWS={ccu:['A320-200','ATR 72-600','B777-300ER'],vns:['A320-200','ATR 72-600'],bbi:['A320-200','ATR 72-600','A321-200'],jjr:['A320-200','ATR 72-600']};
+const ARTICLES=[[1,'PROVISION OF SERVICES'],[2,'FAIR PRACTICES'],[3,'SUBCONTRACTING OF SERVICES'],[0,'Articles 4 to 9 continue as in the current agreement'],[10,'STAMP DUTIES, REGISTRATION FEES'],[11,'DURATION, MODIFICATION AND TERMINATION'],[12,'AUTHORIZATION TO CONTRACT']];
+
+const mkAgr=()=>({cc:[],pos:{main:0,A:0,B:0},max:{main:0,A:0,B:0},part:'main',sub:'1.1',mainDone:false,aSel:ALLA.slice(),aDone:false,from:null,bItems:ALLA.slice(),bAir:[],bPara:1,bDone:false,bFrom:null,submitted:false});
+const ready=g=>g.mainDone&&g.aDone&&g.bDone;
+function aStatus(id,A){const g=(A||S.agr)[id];
+  if(g.submitted)return['complete','Submitted'];
+  if(ready(g))return['complete','Ready to submit'];
+  if(g.mainDone||g.aDone||g.bDone)return['partial','In progress'];
+  return['none','Not started'];}
+const toastHTML=()=>S.toast?`<div class="toast"><span>${esc(S.toast)}</span>${S.snap?'<button type="button" data-act="undo">Undo</button>':''}</div>`:'';
+const svcRow=d=>NEWFLOW()?`<div class="svcrow">${AUTO_SVC.map(v=>`<span class="cb on"><s></s>${v}</span>`).join('')}</div>`:`<div class="svcrow">${noCargo(SERVICES).map(v=>`<span class="cb${d.svc.includes(v)?' on':''}"><s></s>${v}</span>`).join('')}</div>`;
+const ro=(ro)=>ro?' tabindex="-1" style="pointer-events:none"':'';
+
+/* --- content blocks, shared by existing and updated --- */
+function mainHTML(a){
+  const co=`INDOTHAI ${a.city.toUpperCase()} PRIVATE LIMITED`;
+  return `<div class="acc open"><div class="acc-h">⌄ MAIN AGREEMENT</div><div class="acc-b"><span class="edit">✎ Edit</span>
+    <p>An Agreement made between : <b>Singapore Airlines</b> ${LOCK}</p>
+    <p>having its principal office at <b>${a.city}, India</b></p>
+    <p>hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be,</p>
+    <p>and: <b>${co}</b></p>
+    <p>having its principal office at <b>${a.city}, IN</b></p>
+    <p>hereinafter referred to as the 'Handling Company' or the 'Carrier', as the case may be, the Carrier and/or the Handling Company may hereinafter be referred to as the "Party(ies)" Whereby all the parties agree as follows:</p></div></div>`
+  +ARTICLES.map(([n,t])=>n?`<div class="acc"><div class="acc-h">› ARTICLE ${n} : ${t}</div></div>`:`<p class="muted" style="margin:4px 4px 10px">${t}</p>`).join('');
+}
+function annexAHTML(g,d,r){
+  const sec=ANNEX_A.find(s=>s.sub===g.sub);
+  const steps=ANNEX_A.map((s,i)=>`<button type="button" class="sb${s.sub===g.sub?' on':''}"${r?ro(1):` data-act="asub" data-v="${s.sub}"`}><i>${i+1}</i><span>${s.sub} ${s.title}</span></button>`).join('');
+  const list=sec.items.map(it=>`<button type="button" class="al d${it.d}"${r?ro(1):` data-act="aitem" data-v="${it.id}"`}><span class="cb${g.aSel.includes(it.id)?' on':''}"><s></s></span><b>${it.id}</b><span>${it.t}</span></button>`).join('');
+  return `<div class="ahead">IATA Standard Ground Handling Agreement ANNEX A${svcRow(d)}</div>
+    <div class="acc open"><div class="acc-h">⌄ SECTION 1. MANAGEMENT AND ADMINISTRATIVE FUNCTIONS</div><div class="acc-b"><div class="subs">${steps}</div><div class="aitems"><h4>${sec.sub} ${sec.title}</h4>${list}</div></div></div>`;
+}
+function annexBHTML(id,g,d,r){
+  const a=ap(id);
+  const paras=[1,2,3,4].map(n=>`<button type="button" class="pa${g.bPara===n?' on':''}"${r?ro(1):` data-act="bpara" data-v="${n}"`}>Paragraph ${n}</button>`).join('');
+  let body;
+  if(g.bPara===1){
+    const t1=ANNEX_A.map(s=>{const its=s.items.filter(i=>g.aSel.includes(i.id));
+      return `<tr><td><b>${s.title}</b></td><td>${its.length?its.map(i=>`<button type="button" class="ch${g.bItems.includes(i.id)?' on':''}"${r?ro(1):` data-act="bitem" data-v="${i.id}"`}>${i.id}</button>`).join(''):'<span class="muted">None selected in Annex A</span>'}</td></tr>`}).join('');
+    const t2=AC_ROWS[id].map(k=>{const w=ROW[k],on=g.bAir.includes(k);
+      return `<tr><td style="text-align:center"><button type="button" class="cb${on?' on':''}"${r?ro(1):` data-act="bair" data-v="${k}"`} aria-label="Select ${w.name}"><s></s></button></td><td><b>IndoThai ${a.city} Pvt Ltd</b><br>Aircraft Name : <b>${w.name}</b><br>Model/Make : <b>${k}</b></td><td>${w.region}</td><td>${w.motw}</td><td>${w.lim}</td></tr>`}).join('');
+    const addl=S.showAddl?`<p class="pp"><b>Additional services and charges</b></p><table class="tb addl"><tr><th>Select</th><th>Additional service</th><th>Unit</th><th>Rate</th></tr>${[['GPU (ground power unit)','Per hour','INR 4,500'],['Pushback','Per movement','INR 6,000'],['Toilet and water service','Per service','INR 2,000']].map(x=>`<tr><td style="text-align:center"><span class="cb on"><s></s></span></td><td>${x[0]}</td><td>${x[1]}</td><td>${x[2]}</td></tr>`).join('')}</table>`:'';
+    body=`<p class="pp"><b>1.1</b> The Handling Company shall provide the following services of the Annex A at the following rates:</p>
+      <table class="tb"><tr><th style="width:30%">Section</th><th>Selected Items</th></tr>${t1}</table>${addl}
+      <p class="pp"><b>1.2</b></p>
+      <table class="tb"><tr><th>Select</th><th>Aircraft Company</th><th>Region</th><th>MOTW</th><th>Limit Per Incident</th></tr>${t2}</table>`;
+  } else body=`<p class="pp muted">Paragraph ${g.bPara} continues as in the current agreement. Nothing to select here.</p>`;
+  return `<div class="ahead">IATA STANDARD GROUND HANDLING AGREEMENT ANNEX B — ${a.city}${svcRow(d)}</div>
+    <div class="acc"><div class="acc-h">› AGREED SERVICES AND CHARGES</div></div>
+    <div class="acc open"><div class="acc-h">⌄ CHARGES</div><div class="acc-b"><div class="paras">${paras}</div>${body}</div></div>`;
+}
+function summaryBody(g,d,from){
+  const secs=ANNEX_A.map(s=>{const its=s.items.filter(i=>g.aSel.includes(i.id));
+    return its.length?`<div class="sumbox"><h5>MANAGEMENT AND ADMINISTRATIVE FUNCTIONS - ${s.sub} ${s.title}</h5>${its.map(i=>`<div><span class="ok">✓</span> <b>${i.id}</b> ${i.t}</div>`).join('')}</div>`:''}).join('');
+  return `<h3 style="font-size:19px">Annex A Summary</h3>
+    ${from?`<div class="banner">Copied from ${ap(from).city} (${ap(from).code}). Check each section before you continue.</div>`:''}
+    <div class="msec" style="color:#2f6fe4">Service types</div><div style="margin-bottom:8px">${(NEWFLOW()?AUTO_SVC:noCargo(d.svc)).map(v=>`<span class="svpill">${v}</span>`).join('')}</div>
+    <div class="msec" style="color:#2f6fe4">Sections and items</div>${secs}`;
+}
+
+/* --- existing (single airport) agreement screens --- */
+function exAgreement(){
+  const a=ap('ccu'),d=full(),g={...mkAgr(),sub:'1.2',bAir:['A320-200'],bPara:(S.step===10||S.step===14)?4:1};
+  const names=['Main Agreement','Annex A','Annex B'];
+  const k=[6,15,18,20,21].includes(S.step)?0:[7,8,16,19,22].includes(S.step)?1:2;
+  const inner=k===0?mainHTML(a):k===1?annexAHTML(g,d,true):annexBHTML('ccu',g,d,true);
+  const foot=k===0?['← Back to New SGHA','Next: Annex A →']:k===1?['← Back to Main Agreement','Next: Annex B →']:['← Back to Annex A',(S.step===10||S.step===14)?'Submit SGHA':'Next: Paragraph 2 →'];
+  const stp=names.map((n,i)=>`<div class="st ${i===k?'on':i<k?'done':''}"><i>${i<k?'✓':i+1}</i>${n}</div>`).join('');
+  const overlay=S.step===8?`<div class="overlay"><div class="modal wide">${summaryBody({...g,aSel:ALLA},d,null)}<div class="m-foot"><button class="btn" type="button" tabindex="-1">✕ Cancel</button><button class="btn pri" type="button" tabindex="-1">✓ Continue to Annex B</button></div></div></div>`:'';
+  return shell(`<div class="crumb">‹ Back to New SGHA &nbsp;/&nbsp; Home &nbsp;/&nbsp; New SGHA &nbsp;/&nbsp; <b>Agreement</b></div>
+    <div class="loc">⌖ Kolkata (CCU)</div>
+    <div class="stp three">${stp}</div>
+    <div class="scroll"><div class="card"><div class="tabs"><div class="tab on" style="min-width:170px"><b>Kolkata (CCU)</b></div></div>
+    <div class="pills">${names.map((n,i)=>`<span class="pl${i===k?' on':''}">${n}</span>`).join('')}</div><div class="inner">${inner}</div></div></div>
+    <div class="a-foot"><span></span><div class="btns"><button class="btn dark" type="button" tabindex="-1">${foot[0]}</button><button class="btn pri" type="button" tabindex="-1">${foot[1]}</button></div></div>${overlay}`);
+}
+
+/* --- updated agreement screens --- */
+function copyBar(kind,id){
+  const g=S.agr[id],done=kind==='A'?g.aDone:g.bDone,step=kind==='A'?7:9;
+  return `<div class="copybar${hl(step,'New: copy tools')}"${single()?' hidden':''}><span class="lbl">Annex ${kind} copy tools</span>
+    <button class="btn sm pri" type="button" data-act="acopy" data-k="${kind}" data-m="from">Copy from a filled SGHA…</button>
+    <button class="btn sm" type="button" data-act="acopy" data-k="${kind}" data-m="to" ${done?'':'disabled'}>Copy to other airports…</button>
+    <span class="sp"></span><button class="lnk" type="button" data-act="areset" data-k="${kind}">Reset</button></div>`;
+}
+function agreementHTML(){
+  const id=S.active,g=S.agr[id],a=ap(id),d=S.data[id];
+  const tabs=S.selected.map(x=>{const [k,l]=aStatus(x),gx=S.agr[x];
+    return `<button type="button" class="tab${x===id?' on':''}" data-act="atab" data-id="${x}"><b>${ap(x).city} (${ap(x).code})</b><span><i class="pill ${k}">${l}</i><span class="dots" title="Main Agreement, Annex A, Annex B"><u class="${gx.mainDone?'d':''}"></u><u class="${gx.aDone?'d':''}"></u><u class="${gx.bDone?'d':''}"></u></span></span></button>`}).join('');
+  const P=[['main','Main Agreement',g.mainDone],['A','Annex A',g.aDone],['B','Annex B',g.bDone]];
+  const stp=P.map((p,i)=>`<button type="button" class="st ${g.part===p[0]?'on':p[2]?'done':''}" data-act="part" data-v="${p[0]}"><i>${p[2]&&g.part!==p[0]?'✓':i+1}</i>${p[1]}</button>`).join('');
+  let bar='',body='',foot='';
+  if(g.part==='main'){body=mainHTML(a);foot=`<button class="btn dark" type="button" data-act="back2details">← Back to New SGHA</button><button class="btn pri" type="button" data-act="mnext">Next: Annex A →</button>`;}
+  if(g.part==='A'){bar=copyBar('A',id);body=(g.from?`<div class="banner">Copied from ${ap(g.from).city} (${ap(g.from).code}). Edit anything that differs at ${a.city}.</div>`:'')+annexAHTML(g,d,false);
+    foot=`<button class="btn dark" type="button" data-act="part" data-v="main">← Back to Main Agreement</button><button class="btn pri" type="button" data-act="acont">Continue to Annex B →</button>`;}
+  if(g.part==='B'){bar=copyBar('B',id);body=(g.bFrom?`<div class="banner">Copied from ${ap(g.bFrom).city} (${ap(g.bFrom).code}). Aircraft are matched by model. Edit anything that differs at ${a.city}.</div>`:'')+annexBHTML(id,g,d,false);
+    foot=`<button class="btn dark" type="button" data-act="part" data-v="A">← Back to Annex A</button><button class="btn pri${single()&&g.bPara===4?hl(14,'Submit directly'):''}" type="button" data-act="bnext">${g.bPara<4?`Next: Paragraph ${g.bPara+1} →`:(single()?'Submit SGHA ✓':'Next: Review and submit →')}</button>`;}
+  if(S.seq){const R=readerHTML(id,g,d);body=R.html;foot=R.foot;}
+  const sum=S.summary?`<div class="overlay"><div class="modal wide${hl(8,'New: per-airport summary')}">${summaryBody(g,d,g.from)}<div class="m-foot"><button class="btn" type="button" data-act="sumclose">✕ Cancel</button><button class="btn pri" type="button" data-act="sumgo">✓ Continue to Annex B</button></div></div></div>`:'';
+  return shell(`<div class="crumb">‹ Back to New SGHA &nbsp;/&nbsp; Home &nbsp;/&nbsp; New SGHA &nbsp;/&nbsp; <b>Agreement</b></div>
+    ${single()?`<div class="loc${hl(14,'Single airport: chip, no tabs')}">⌖ ${a.city} (${a.code})</div>`:`<div class="card" style="margin-bottom:10px"><div class="tabs${hl(6,'New: one tab per airport')}">${tabs}</div></div>`}
+    <div class="stp three">${stp}</div>${bar}
+    <div class="scroll${S.seq?' seq':''}">${body}</div>
+    <div class="a-foot"><span class="muted"${single()?' hidden':''}>${a.city}: Annex A ${g.aSel.length} of ${ALLA.length} items</span><div class="btns"><button class="btn${hl(12,'New: Save and exit')}" type="button" data-act="saveexit">Save and exit</button>${foot}</div></div>${sum}${amodalHTML()}${toastHTML()}${savedTag()}`);
+}
+function reviewHTML(){
+  const sel=S.selected;
+  const pending=sel.filter(x=>ready(S.agr[x])&&!S.agr[x].submitted).length;
+  const notReady=sel.filter(x=>!ready(S.agr[x])&&!S.agr[x].submitted).length;
+  const rows=sel.map(x=>{const g=S.agr[x],[k,l]=aStatus(x);
+    const next=!g.mainDone?['main','Main Agreement']:!g.aDone?['A','Annex A']:['B','Annex B'];
+    const act=g.submitted?'<span class="muted">Locked</span>':ready(g)?`<button class="btn sm pri" type="button" data-act="submit1" data-id="${x}">Submit ${ap(x).code}</button>`:`<button class="lnk" type="button" data-act="goto" data-id="${x}" data-v="${next[0]}">Finish ${next[1]}</button>`;
+    const c=v=>v?'<span class="ok">✓</span>':'<span class="muted">Pending</span>';
+    return `<tr><td><b>${ap(x).city}</b> ${ap(x).code}</td><td>${c(g.mainDone)}</td><td>${c(g.aDone)} <span class="muted">${g.aSel.length}/${ALLA.length} items</span></td><td>${c(g.bDone)} <span class="muted">${g.bAir.length} aircraft</span></td>${S.custom?`<td>${(g.cc||[]).length?`<b>${g.cc.length}</b> <i class="pill pend">Awaiting admin</i>`:'<span class="muted">None</span>'}</td>`:''}<td><i class="pill ${k}">${l}</i></td><td style="text-align:right">${act}</td></tr>`}).join('');
+  return shell(`<div class="crumb">‹ Back to New SGHA &nbsp;/&nbsp; Home &nbsp;/&nbsp; New SGHA &nbsp;/&nbsp; <b>Review and submit</b></div>
+    <h2>Review and submit</h2><p class="sub">Submit every airport together once all are ready, or submit finished airports one by one. Each airport becomes its own SGHA.</p>
+    <div class="scroll"><div class="card${hl(10,'New: submit all or one by one')}" style="padding:6px 10px"><table class="tb rv"><tr><th>Airport</th><th>Main Agreement</th><th>Annex A</th><th>Annex B</th>${S.custom?`<th class="${hl(23,'New: clauses go to admin')}">Custom clauses</th>`:''}<th>Status</th><th></th></tr>${rows}</table></div>${S.custom?`<p class="muted" style="margin:10px 2px">Airports with custom clauses are submitted as usual. Admin reviews the proposed clauses and the SGHA stays pending until they are approved or declined.</p>`:''}</div>
+    <div class="a-foot"><span class="muted">${notReady?`${notReady} airport${notReady>1?'s still need':' still needs'} work. You can submit the ready ones now.`:pending?'Every airport is ready.':'All airports submitted.'}</span>
+    <div class="btns"><button class="btn dark" type="button" data-act="backagr">← Back to Annex B</button><button class="btn pri" type="button" data-act="submitall" ${(!notReady&&pending)?'':'disabled'}>Submit all (${pending}) →</button></div></div>${toastHTML()}`);
+}
+
+/* --- copy dialog for Annex A / Annex B --- */
+const rowName=k=>`${ROW[k].name} (${k})`;
+function bMatch(srcId,tgtId){const s=S.agr[srcId],have=AC_ROWS[tgtId];return{ok:s.bAir.filter(k=>have.includes(k)),miss:s.bAir.filter(k=>!have.includes(k))};}
+function amodalHTML(){
+  const m=S.amodal;if(!m)return'';
+  const id=S.active,to=m.mode==='to',key=m.k==='A'?'aDone':'bDone';
+  const others=S.selected.filter(x=>x!==id);
+  const pool=to?others:others.filter(x=>S.agr[x][key]);
+  const srcId=to?id:m.src,tgts=to?m.targets:[id];
+  const rows=pool.map(x=>{const on=to?m.targets.includes(x):m.src===x,[k,l]=aStatus(x);
+    let note='';
+    if(m.k==='B'&&on){const t=to?x:id,s=to?id:x,mm=bMatch(s,t);note=mm.miss.length?`<div class="note">${mm.ok.length} aircraft will be ticked. Not listed at ${ap(t).city}: ${mm.miss.map(rowName).join(', ')}.</div>`:`<div class="note ok2">${mm.ok.length} aircraft will be ticked.</div>`;}
+    return `<button type="button" class="row${on?' on':''}" data-act="${to?'amtarget':'amsrc'}" data-id="${x}"><span class="l"><span class="cb${on?' on':''}"><s></s></span><b>${ap(x).city}</b> ${ap(x).code}</span><i class="pill ${k}">${l}</i></button>${note}`}).join('');
+  const replace=tgts.filter(t=>S.agr[t][key]);
+  const ok=srcId&&tgts.length&&S.agr[srcId][key];
+  return `<div class="overlay"><div class="modal${hl(m.k==='A'?7:9,'New: copy dialog')}" role="dialog" aria-label="Copy Annex ${m.k}">
+    <h3>${to?`Copy ${ap(id).city} Annex ${m.k} to other airports`:`Copy Annex ${m.k} into ${ap(id).city}`}</h3>
+    <p class="m-sub">${to?'Choose the airports that should start from this selection.':'Choose a filled SGHA to start from.'} You can edit everything afterwards, and you will be asked to review it after copying.</p>
+    <div class="msec"><span>${to?'Copy to':'Copy from a filled SGHA'}</span>${to?`<button class="lnk" type="button" data-act="amall">${m.targets.length===others.length?'Clear':'Select all'}</button>`:''}</div>
+    ${rows||`<div class="warn">No airport has finished Annex ${m.k} yet. Finish one airport first, then copy from it.</div>`}
+    ${replace.length?`<div class="warn">${replace.map(t=>ap(t).city).join(' and ')} already ${replace.length>1?'have':'has'} an Annex ${m.k} selection. Copying will replace it. You can undo right after.</div>`:''}
+    <div class="m-foot"><button class="btn" type="button" data-act="amclose">Cancel</button><button class="btn pri" type="button" data-act="amapply" ${ok?'':'disabled'}>${to?`Copy to ${m.targets.length} airport${m.targets.length===1?'':'s'}`:'Copy Annex '+m.k}</button></div></div></div>`;
+}
+function snapAll(){return JSON.stringify({d:S.data,a:S.agr});}
+function copyAgr(k,srcId,targets){
+  const snap=snapAll(),s=S.agr[srcId];let missed=0;
+  targets.forEach(t=>{const g=S.agr[t];
+    if(k==='A'){g.aSel=[...s.aSel];g.from=srcId;g.aDone=false;}
+    else{const mm=bMatch(srcId,t);missed+=mm.miss.length;g.bItems=s.bItems.filter(i=>ALLA.includes(i));g.bAir=mm.ok;g.bFrom=srcId;g.bDone=false;g.bPara=1;}});
+  setToast(`Annex ${k} copied to ${targets.length} airport${targets.length===1?'':'s'}${missed?`. ${missed} aircraft had no match`:''}`,snap);
+}
+
+
+/* ---------------- drafts ---------------- */
+const clone=o=>JSON.parse(JSON.stringify(o));
+const single=()=>S.selected.length===1;
+function seedDrafts(){
+  const g1={...mkAgr(),mainDone:true,aSel:SEL_A.slice(),aDone:true,part:'B'},g2={...mkAgr(),mainDone:true,part:'A'};
+  return[
+   {id:'d1',selected:['ccu','vns','bbi'],screen:'details',active:'vns',saved:'Today, 4:42 PM',data:{ccu:full(),vns:{...blank(),ft:['Schedule'],svc:['Ramp'],app:'Domestic'},bbi:blank(),jjr:blank()},agr:{}},
+   {id:'d2',selected:['ccu','jjr'],screen:'agreement',active:'jjr',saved:'Yesterday, 6:15 PM',data:{ccu:full(),vns:blank(),bbi:blank(),jjr:full()},agr:{ccu:g1,jjr:g2}},
+   {id:'d3',selected:['vns'],screen:'details',active:'vns',saved:'28 Nov, 11:20 AM',data:{ccu:blank(),vns:{...blank(),ft:['Non Schedule']},bbi:blank(),jjr:blank()},agr:{}}
+  ];
+}
+function draftNext(d){
+  if(d.screen==='details'){const n=d.selected.find(x=>!complete(d.data[x]));return n?`Fill in details for ${ap(n).city}`:'Continue to Agreement';}
+  const n=d.selected.find(x=>!ready(d.agr[x]));if(!n)return'Review and submit';
+  const g=d.agr[n];return`${ap(n).city}: ${!g.mainDone?'Main Agreement':!g.aDone?'Annex A':'Annex B'}`;
+}
+function draftsHTML(){
+  const cards=S.drafts.map(d=>{
+    const rows=d.selected.map(x=>{
+      const [k,l]=d.screen==='details'?status(d.data[x]):aStatus(x,d.agr),g=d.agr[x];
+      const dots=d.screen==='agreement'&&g?`<span class="dots"><u class="${g.mainDone?'d':''}"></u><u class="${g.aDone?'d':''}"></u><u class="${g.bDone?'d':''}"></u></span>`:'';
+      return `<div class="dap"><b>${ap(x).city}</b> <span class="muted">${ap(x).code}</span><i class="pill ${k}">${l}</i>${dots}</div>`}).join('');
+    return `<div class="dcard"><div class="dhead"><div><b>${d.selected.map(x=>ap(x).city).join(', ')}</b><div class="muted">${d.selected.length} airport${d.selected.length>1?'s':''} · ${d.screen==='details'?'Agreement details':'Agreement'}</div></div><span class="muted">Saved ${d.saved}</span></div>
+      <div class="daps">${rows}</div>
+      <div class="dfoot"><span>Next: <b>${draftNext(d)}</b></span><div class="btns"><button class="btn sm danger" type="button" data-act="delask" data-id="${d.id}">Delete</button><button class="btn sm pri" type="button" data-act="resume" data-id="${d.id}">Resume</button></div></div></div>`}).join('');
+  const del=S.confirmDel?S.drafts.find(x=>x.id===S.confirmDel):null;
+  return shell(`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>Drafts</b></div><h2>Drafts</h2>
+    <p class="sub">Half-filled SGHAs are saved here automatically. Pick one up where you left off.</p>
+    <div class="scroll"><div class="dlist${hl(11,'New: draft cards')}">${cards||'<div class="gate">No drafts. A half-filled SGHA appears here as soon as you start one.</div>'}</div></div>
+    ${del?`<div class="overlay"><div class="modal"><h3>Delete this draft?</h3><p class="m-sub">${del.selected.map(x=>ap(x).city).join(', ')} will be removed with everything entered so far. This cannot be undone.</p><div class="m-foot"><button class="btn" type="button" data-act="delno">Keep draft</button><button class="btn pri" type="button" data-act="delyes">Delete draft</button></div></div></div>`:''}${toastHTML()}`,'Drafts');
+}
+function savedTag(){return `<span class="saved${hl(12,'New: autosave')}">● Draft autosaved</span>`;}
+function autosave(){
+  if(S.selected.length===0)return;
+  if(S.agr&&S.selected.every(x=>S.agr[x]&&S.agr[x].submitted))return;
+  if(!S.draftId)S.draftId='d'+Date.now();
+  const snap={id:S.draftId,selected:S.selected.slice(),screen:S.screen==='review'?'agreement':S.screen,active:S.active,saved:'Just now',data:clone(S.data),agr:clone(S.agr)};
+  const i=S.drafts.findIndex(x=>x.id===snap.id);
+  if(i>=0)S.drafts[i]=snap;else S.drafts.unshift(snap);
+}
+function exDrafts(){
+  return shell(`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>My Submissions</b></div><h2>My Submissions</h2>
+    <p class="sub">Your submitted and in-progress SGHAs.</p>
+    <div class="gate" style="padding:60px 30px">Placeholder. Send a screenshot of today's My Submissions page, or wherever half-filled SGHAs are saved now, and it will be shown here.</div>`,'My Submissions');
+}
+
+
+/* ---------------- sequential review (feature 2) ---------------- */
+const TITLES={1:'Provision of services',2:'Fair practices',3:'Subcontracting of services',10:'Stamp duties, registration fees',11:'Duration, modification and termination',12:'Authorization to contract'};
+const LOCKSM='<svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+const skel=()=>`<div class="skl"><i style="width:96%"></i><i style="width:90%"></i><i style="width:94%"></i><i style="width:70%"></i><i style="width:92%"></i><i style="width:60%"></i></div>`;
+function mainPages(a){
+  const co=`INDOTHAI ${a.city.toUpperCase()} PRIVATE LIMITED`;
+  const pages=[{t:'Parties',h:`<h4>MAIN AGREEMENT</h4><span class="edit">✎ Edit</span>
+    <p>An Agreement made between : <b>Singapore Airlines</b> ${LOCK}</p><p>having its principal office at <b>${a.city}, India</b></p>
+    <p>hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be,</p><p>and: <b>${co}</b></p><p>having its principal office at <b>${a.city}, IN</b></p>
+    <p>hereinafter referred to as the 'Handling Company' or the 'Carrier', as the case may be, the Carrier and/or the Handling Company may hereinafter be referred to as the "Party(ies)" Whereby all the parties agree as follows:</p>`}];
+  for(let n=1;n<=12;n++){
+    const t=TITLES[n]?`Article ${n}: ${TITLES[n]}`:`Article ${n}`;
+    const h=`<h4>ARTICLE ${n}${TITLES[n]?' : '+TITLES[n].toUpperCase():''}</h4>`+(n===12
+      ?`<p class="pp">Each party warrants that it has the right to enter into this Agreement and that execution of this Agreement has been signed by authorized representative(s) of each Party.</p><div class="sig"><div>Signed the<br>at<br>for and on behalf of<br>by</div><div>Signed the<br>at<br>for and on behalf of<br>by</div></div>`
+      :skel()+`<p class="muted" style="margin-top:12px">The full text of this article is shown here on one page.</p>`);
+    pages.push({t,h});
+  }
+  return pages;
+}
+function aPages(g){
+  const out=[];
+  for(let n=1;n<=10;n++)for(let m=1;m<=5;m++){
+    const sub=`${n}.${m}`,real=n===1&&m<=4?ANNEX_A[m-1]:null;
+    const title=real?real.title:(n===1?'Other services':'Subsection '+sub);
+    const h=real?`<div class="aitems"><h4>${sub} ${real.title}</h4>${real.items.map(it=>`<button type="button" class="al d${it.d}" data-act="aitem" data-v="${it.id}"><span class="cb${g.aSel.includes(it.id)?' on':''}"><s></s></span><b>${it.id}</b><span>${it.t}</span></button>`).join('')}</div>`
+      :`<h4>${sub} ${title.toUpperCase()}</h4>${skel()}<p class="muted" style="margin-top:12px">Clauses for ${sub} and their tick boxes appear here, one subsection per page.</p>`;
+    out.push({t:`${sub} ${title}`,sec:n,sub:m,h});
+  }
+  return out;
+}
+function bTbl1(g){
+  return `<table class="tb"><tr><th style="width:30%">Section</th><th>Selected Items</th></tr>${ANNEX_A.map(x=>{const its=x.items.filter(i=>g.aSel.includes(i.id));
+    return `<tr><td><b>${x.title}</b></td><td>${its.length?its.map(i=>`<button type="button" class="ch${g.bItems.includes(i.id)?' on':''}" data-act="bitem" data-v="${i.id}">${i.id}</button>`).join(''):'<span class="muted">None selected in Annex A</span>'}</td></tr>`}).join('')}</table>`;
+}
+function bTbl2(id,g){
+  const a=ap(id);
+  return `<table class="tb"><tr><th>Select</th><th>Aircraft Company</th><th>Region</th><th>MOTW</th><th>Limit Per Incident</th></tr>${AC_ROWS[id].map(k=>{const w=ROW[k],on=g.bAir.includes(k);
+    return `<tr><td style="text-align:center"><button type="button" class="cb${on?' on':''}" data-act="bair" data-v="${k}" aria-label="Select ${w.name}"><s></s></button></td><td><b>IndoThai ${a.city} Pvt Ltd</b><br>Aircraft Name : <b>${w.name}</b><br>Model/Make : <b>${k}</b></td><td>${w.region}</td><td>${w.motw}</td><td>${w.lim}</td></tr>`}).join('')}</table>`;
+}
+function bPageList(id,g){
+  const out=[
+    {t:'1.1 Handling services and charges',h:`<p class="pp"><b>1.1</b> The Handling Company shall provide the following services of the Annex A at the following rates:</p>${bTbl1(g)}`},
+    {t:'1.2 Aircraft covered',h:`<p class="pp"><b>1.2</b></p>${bTbl2(id,g)}`}];
+  for(let n=3;n<=20;n++)out.push({t:`1.${n} Charges`,h:`<h4>1.${n} CHARGES</h4>${skel()}<p class="muted" style="margin-top:12px">Charges clause 1.${n} continues as in the current agreement. Nothing to select here.</p>`});
+  return out;
+}
+function readerHTML(id,g,d){
+  const a=ap(id),k=g.part;
+  g.pos=g.pos||{main:0,A:0,B:0};g.max=g.max||{main:0,A:0,B:0};
+  const pages=k==='main'?mainPages(a):k==='A'?aPages(g):bPageList(id,g);
+  const pos=Math.min(g.pos[k]||0,pages.length-1),mx=Math.max(g.max[k]||0,pos);
+  const rail0=pages.map((p,i)=>{const st=i===pos?'cur':i<=mx?'done':'lock';
+    return `<button type="button" class="rl ${st}" ${i<=mx?`data-act="rpos" data-v="${i}"`:'disabled aria-disabled="true"'}><span class="ri">${st==='done'?'✓':st==='lock'?LOCKSM:i+1}</span><span>${p.t}</span>${ccN(g,k,i)?`<em class="ccn">+${ccN(g,k,i)}</em>`:''}</button>`}).join('');
+  let rail=rail0;
+  if(k==='A'){
+    const cs=pages[pos].sec;rail='';
+    for(let n=1;n<=10;n++){
+      const first=(n-1)*5,last=first+4,st=n===cs?'cur':first<=mx?'done':'lock',full=last<=mx&&n!==cs;
+      rail+=`<button type="button" class="rl sec ${st}" ${first<=mx?`data-act="rpos" data-v="${first}"`:'disabled aria-disabled="true"'}><span class="ri">${full?'✓':st==='lock'?LOCKSM:n}</span><span>Section ${n}</span></button>`;
+      if(n===cs)for(let i=first;i<=last;i++){const q=i===pos?'cur':i<=mx?'done':'lock';
+        rail+=`<button type="button" class="rl subr ${q}" ${i<=mx?`data-act="rpos" data-v="${i}"`:'disabled aria-disabled="true"'}><span class="ri">${q==='done'?'✓':q==='lock'?LOCKSM:''}</span><span>${pages[i].t}</span>${ccN(g,k,i)?`<em class="ccn">+${ccN(g,k,i)}</em>`:''}</button>`;}
+    }
+  }
+  const label=k==='main'?'Main Agreement':k==='A'?'Annex A':`Annex B, ${a.city}`;
+  const ban=k==='A'&&g.from?`<div class="banner" style="margin-bottom:10px">Copied from ${ap(g.from).city} (${ap(g.from).code}). The selections are filled in, but please still review every section.</div>`:k==='B'&&g.bFrom?`<div class="banner">Copied from ${ap(g.bFrom).city} (${ap(g.bFrom).code}). Please still review every section.</div>`:'';
+  const last=pos===pages.length-1;
+  const prev=pos>0?`<button class="btn dark" type="button" data-act="rprev">← Previous section</button>`:(k==='main'?`<button class="btn dark" type="button" data-act="back2details">← Back to New SGHA</button>`:`<button class="btn dark" type="button" data-act="part" data-v="${k==='A'?'main':'A'}">← Back to ${k==='A'?'Main Agreement':'Annex A'}</button>`);
+  const next=!last?`<button class="btn pri" type="button" data-act="rnext">Next section →</button>`:k==='main'?`<button class="btn pri" type="button" data-act="mnext">Next: Annex A →</button>`:k==='A'?`<button class="btn pri" type="button" data-act="acont">Continue to Annex B →</button>`:`<button class="btn pri" type="button" data-act="bnext">${single()?'Submit SGHA ✓':'Next: Review and submit →'}</button>`;
+  const tag=hl(15,'New: one article per page')+hl(16,'New: one subsection per page')+hl(17,'New: one paragraph at a time');
+  return {foot:prev+next,html:`<div class="reader"><div class="rail${hl(18,'New: Done, Current, Locked')}">${rail}</div><div class="rmain">
+    <div class="rhead"><div><b>${k==='A'?`Section ${pages[pos].sec} of 10, subsection ${pages[pos].sub} of 5`:`Section ${pos+1} of ${pages.length}`}</b><span class="muted"> · ${label}${k==='A'?` · ${pos+1} of ${pages.length}`:''}</span></div><div class="rprog${hl(18,'New: progress')}"><i style="width:${Math.round((pos+1)/pages.length*100)}%"></i></div>${S.custom&&(g.cc||[]).length?`<i class="pill pend">${g.cc.length} custom clause${g.cc.length>1?'s':''} pending approval</i>`:''}${k!=='main'?svcRow(d):''}</div>${ban}
+    <div class="rpage${tag}">${pages[pos].h}${S.showAddl&&k==='B'?`<div class="gonecard${hl(56,'Removed: additional services')}"><b>Additional services and charges</b><span>Removed from the SGHA. Annex B now covers the Annex A services and the aircraft only.</span></div>`:''}${S.custom?ccBlock(g,k,pos):''}</div></div></div>`};
+}
+
+
+/* ---------------- custom clauses (feature 3) ---------------- */
+const ccList=(g,k,pos)=>(g.cc||[]).filter(c=>c.part===k&&c.pos===pos);
+const ccN=(g,k,pos)=>ccList(g,k,pos).length;
+function ccBlock(g,k,pos){
+  const key=k+':'+pos,f=S.ccForm&&S.ccForm.key===key?S.ccForm:null,L=ccList(g,k,pos);
+  const cards=L.map((c,i)=>`<div class="cccard${hl(21,'New: pending admin approval')}"><div class="cch"><b>Custom clause C${(g.cc||[]).filter(x=>x.part===k).indexOf(c)+1}: ${esc(c.title)}</b><i class="pill pend">Pending admin approval</i></div><p>${esc(c.text)}</p><div class="ccb"><button type="button" class="lnk" data-act="ccedit" data-v="${c.id}">Edit</button><button type="button" class="lnk" data-act="ccdel" data-v="${c.id}">Withdraw</button></div></div>`).join('');
+  const form=f?`<div class="ccform${hl(20,'New: propose a custom clause')}"><h5>Propose a custom clause</h5><p class="muted">It is added to this section and sent to admin for approval with your SGHA. Admin assigns the final clause number.</p>
+    <label class="fl" for="cc-title">Clause title</label><input class="inp" id="cc-title" data-ccf="title" value="${esc(f.title)}" placeholder="e.g. Ground power" autocomplete="off">
+    <label class="fl" for="cc-text" style="margin-top:8px">Clause text</label><textarea class="inp ta" id="cc-text" data-ccf="text" placeholder="Write the clause as you want it to read">${esc(f.text)}</textarea>
+    <div class="ccb"><button class="btn" type="button" data-act="cccancel">Cancel</button><button class="btn pri" type="button" data-act="ccadd" ${f.title.trim()&&f.text.trim()?'':'disabled'}>Add to this section</button></div></div>`
+    :`<button type="button" class="ccadd${hl(20,'New: propose a custom clause')}" data-act="ccopen" data-v="${key}">+ Propose a custom clause</button>`;
+  return `<div class="ccwrap">${cards}${form}</div>`;
+}
+
+
+/* ---------------- admin: custom clause approval (feature 4) ---------------- */
+const ADM_ROWS=[
+ {id:'r1',client:'Malindo Airways SDN BHD',who:'Arjun Rao',mail:'arjun.rao@example.com',det:'Malindo Airways SDN BHD · Domestic · Ramp, Cargo · Rate: INR',sub:'01/12/2026, 14:25',cl:[
+   {id:'m1',part:'Main Agreement',where:'Article 10: Stamp duties, registration fees',title:'Currency of payment',text:'All charges under this Agreement are payable in INR, converted at the rate on the invoice date.',no:'10.2'}]},
+ {id:'r2',client:'Malindo Airways SDN BHD',who:'Arjun Rao',mail:'arjun.rao@example.com',det:'Malindo Airways SDN BHD · Domestic · Ramp, Cargo · Rate: USD',sub:'01/12/2026, 14:04',cl:[]},
+ {id:'r3',client:'Singapore Airlines',who:'Priya',mail:'priya.sharma@example.com',det:'Singapore Airlines · Contact: Priya Sharma · Domestic · Ramp · Rate: INR',sub:'10/11/2026, 00:28',cl:[
+   {id:'a1',part:'Main Agreement',where:'Article 2: Fair practices',title:'Ground power',text:'The Handling Company shall make ground power units available at no additional charge for turnarounds under 90 minutes.',no:'2.4'},
+   {id:'a2',part:'Annex A',where:'1.1 Representation',title:'Meet and greet',text:'The Handling Company shall provide a named representative to meet crew at the aircraft door on request.',no:'1.1.5'},
+   {id:'a3',part:'Annex B',where:'1.3 Charges',title:'Late payment charge',text:'Invoices unpaid after 30 days carry a late payment charge of 1.5% per month.',no:'1.21'}]},
+ {id:'r4',client:'Singapore Airlines',who:'Priya',mail:'priya.sharma@example.com',det:'Singapore Airlines · Contact: Test Contact · International · Ramp · Rate: INR',sub:'09/11/2026, 16:48',cl:[]}
+];
+const admDec=id=>(S.adm.dec||{})[id];
+function admCards(r){
+  const rows=r.cl.map(c=>{
+    const d=admDec(c.id),txt=d&&d.text!=null?d.text:c.text,no=d&&d.no!=null?d.no:c.no;
+    let st='<i class="pill pend">Needs a decision</i>',body=`<p>${esc(txt)}</p>`,act=`<button class="btn sm pri" type="button" data-act="admok" data-v="${c.id}">Approve</button><button class="btn sm" type="button" data-act="admedit" data-v="${c.id}">Edit</button><button class="btn sm dng" type="button" data-act="admno" data-v="${c.id}">Decline</button>`;
+    if(d&&d.d==='approved'){st=`<i class="pill ok2">Approved${d.edited?' with edits':''}</i>`;act=`<label class="fl" for="n-${c.id}" style="margin:0">Final clause number</label><input class="inp sm" id="n-${c.id}" data-adm="no" data-id="${c.id}" value="${esc(no)}"><button class="lnk" type="button" data-act="admundo" data-v="${c.id}">Change</button>`;}
+    if(d&&d.d==='edit'){st='<i class="pill pend">Editing</i>';body=`<textarea class="inp ta" id="t-${c.id}" data-adm="text" data-id="${c.id}">${esc(txt)}</textarea>`;act=`<label class="fl" for="n-${c.id}" style="margin:0">Final number</label><input class="inp sm" id="n-${c.id}" data-adm="no" data-id="${c.id}" value="${esc(no)}"><button class="btn sm pri" type="button" data-act="admsave" data-v="${c.id}">Approve with changes</button><button class="lnk" type="button" data-act="admundo" data-v="${c.id}">Cancel</button>`;}
+    if(d&&d.d==='declined'){st='<i class="pill no2">Declined</i>';body=`<p class="strike">${esc(txt)}</p>`;act=`<label class="fl" for="r-${c.id}" style="margin:0">Reason for the client</label><input class="inp rs" id="r-${c.id}" data-adm="reason" data-id="${c.id}" value="${esc(d.reason||'')}" placeholder="Why is it declined?"><button class="lnk" type="button" data-act="admundo" data-v="${c.id}">Change</button>`;}
+    return `<div class="acl"><div class="acl-h"><div><b>${esc(c.title)}</b><span class="muted"> · ${c.part}, ${c.where}</span></div>${st}</div>${body}<div class="acl-a">${act}</div></div>`;}).join('');
+  return rows;
+}
+function admRowsHTML(upd){
+  const A=S.adm,out=[];
+  ADM_ROWS.forEach(r=>{
+    const n=upd?r.cl.length:0,open=A.open===r.id&&S.step>=25;
+    const decided=r.cl.filter(c=>admDec(c.id)&&['approved','declined'].includes(admDec(c.id).d)).length;
+    const badge=!upd?'':n?`<i class="pill pend">${n} custom clause${n>1?'s':''}</i>`:'<span class="muted">None</span>';
+    out.push(`<tr class="ar${open?' open':''}" ${upd&&n?`data-act="admopen" data-v="${r.id}"`:''}><td class="ex">${open?'⊖':'⊕'}</td><td><b>${r.client}</b></td><td>${r.who}<br><span class="muted">${r.mail}</span></td><td class="muted dt">${upd?r.det.replace(', Cargo',''):r.det}</td><td>31/07/2028<br>01/08/2027</td><td>Ramp</td><td>${r.sub}</td>${upd?`<td${r.id==='r3'?` class="${hl(24,'New: custom clauses column').trim().replace(/^hl" /,'hl" ')}"`:''}>${badge}</td>`:''}</tr>`);
+    if(open){
+      const cols=upd?8:7;
+      const panels=`<div class="ap"><div class="apc"><h5>SGHA Details</h5><ul><li><b>Company:</b> ${r.client}</li><li><b>Contact:</b> ${r.who} Kumar</li><li><b>Flight type:</b> Schedule</li><li><b>Services:</b> Ramp</li><li><b>Applicable for:</b> Domestic</li><li><b>Rate:</b> INR</li></ul></div><div class="apc"><h5>Submission Info</h5><ul><li>Agreement Year: 2027</li><li>Submitted (Client): ${r.sub}</li></ul></div><div class="apc"><h5>Status</h5><ul><li><b>Current Status:</b> ${upd&&A.done?'Approved':'Pending'}</li><li>Last Updated: ${r.sub}</li></ul></div></div>`;
+      const cc=upd&&r.cl.length?`<div class="${'accw'+hl(25,'New: proposed clauses')}"><h5>Custom clauses proposed by the client <em>${decided} of ${r.cl.length} decided</em></h5>${admCards(r)}</div>`:'';
+      out.push(`<tr class="arx"><td colspan="${cols}">${panels}${cc}</td></tr>`);
+    }
+  });
+  return out.join('');
+}
+function adminHTML(){
+  const upd=S.mode==='updated',A=S.adm,r=ADM_ROWS.find(x=>x.id===A.open);
+  const nav=[['Home','M3 21V9l6-4v16M9 21V12h9v9'],['Agreements','M6 3h9l3 3v15H6zM9 11h6M9 15h6','open'],['Templates','M6 3h9l3 3v15H6z'],['Clients','M5 20a4 4 0 0 1 8 0M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6'],['Network','M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18M12 3a9 9 0 1 0 0 18'],['Pricing','M12 3v18M16 7c0-2-8-2-8 1s8 2 8 5-8 3-8 1'],['People','M5 20a4 4 0 0 1 8 0M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6']];
+  const side=nav.map(n=>`<div class="nv${n[2]?' on0':''}"><u><svg viewBox="0 0 24 24"><path d="${n[1]}"/></svg></u>${n[0]}</div>${n[2]?`<div class="nv sub on"><u><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6zM9 13h6"/></svg></u>Submission inbox</div>`:''}`).join('');
+  const pend=ADM_ROWS.filter(x=>x.cl.length).length;
+  const tabs=`<div class="atabs"><span class="at on">Pending <em class="b1">48</em></span><span class="at">In Progress <em class="b2">26</em></span><span class="at">Completed <em class="b3">8</em></span><span class="at">Suspended <em class="b4">1</em></span><span class="at">Cancelled <em class="b5">1</em></span><span class="at">Expired <em class="b4">1</em></span></div>`;
+  const filt=upd?`<span class="fchip${hl(24,'New: filter')}">Custom clauses to review <em>${pend}</em></span>`:'';
+  const all=r&&r.cl.length&&S.step>=25?r.cl.every(c=>{const d=admDec(c.id);return d&&['approved','declined'].includes(d.d);}):false;
+  const nOk=r?r.cl.filter(c=>admDec(c.id)&&admDec(c.id).d==='approved').length:0,nNo=r?r.cl.filter(c=>admDec(c.id)&&admDec(c.id).d==='declined').length:0;
+  const bar=upd&&S.step>=25&&r&&r.cl.length?`<div class="a-foot${hl(27,'New: approve the submission')}"><span class="muted">${A.done?`Approved. The client is notified: ${nOk} clause${nOk===1?'':'s'} added, ${nNo} declined${nNo?' with reasons':''}.`:all?`All clauses decided: ${nOk} approved, ${nNo} declined.`:'Decide every custom clause to approve this submission.'}</span><div class="btns"><button class="btn" type="button" tabindex="-1">Reject submission</button><button class="btn pri" type="button" data-act="admfin" ${all&&!A.done?'':'disabled'}>${A.done?'Approved ✓':'Approve submission'}</button></div></div>`:'';
+  const main=`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>Submission inbox</b></div><h2>Submission inbox</h2>
+    ${tabs}<div class="afbar"><div class="muted">Sort By <span class="fake">DESC</span> <span class="fake">15</span> <span class="fake">All airports</span></div>${filt}</div>
+    <div class="scroll"><div class="card" style="padding:0"><table class="tb atb"><tr><th></th><th>Client Name</th><th>Contact Name</th><th>SGHA Details</th><th>Effective</th><th>Service</th><th>Submitted</th>${upd?'<th>Custom clauses</th>':''}</tr>${admRowsHTML(upd)}</table></div></div>${bar}`;
+  return `<div class="a-head"><div class="logo"><svg viewBox="0 0 32 32"><g fill="none" stroke-width="2"><circle cx="16" cy="9" r="4" stroke="#EE8A2D"/><circle cx="9" cy="19" r="4" stroke="#7B3F98"/><circle cx="23" cy="19" r="4" stroke="#7B3F98"/></g></svg><span><span class="i">Indo</span><span class="t">Thai</span></span></div>
+  <div class="a-user"><div class="av"></div><div><b>Admin User</b><span>SuperAdmin</span></div></div></div>
+  <div class="a-body"><div class="a-side">${side}</div><div class="a-main">${main}</div></div>`;
+}
+
+
+/* ---------------- admin: template fields (feature 5) ---------------- */
+const FTYPES=['Percentage','Number','Amount','Text','Date'];
+const FEX={Percentage:'e.g. 25%',Number:'e.g. 12',Amount:'e.g. INR 5,000',Text:'e.g. Terminal 2',Date:'e.g. 01/08/2027'};
+const tplInit=()=>({picker:false,newOpen:false,q:'',nf:{name:'',type:'Percentage',def:''},
+  fields:[{id:'f1',label:'Technical landing handling charge',type:'Percentage',def:'',src:'Company pricing',key:'technical_landing_handling_charge'},{id:'f2',label:'Return to ramp charge',type:'Percentage',def:'',src:'Company pricing',key:'return_to_ramp_charge'}],
+  paras:[[{t:'1.3 Handling in case of Technical Landing for other than commercial purposes will be charged at '},{f:'f1'},{t:'% of the above rates, provided that a physical change of Load is not involved.'}],
+         [{t:'1.4 Handling in case of Return To Ramp will not be charged extra, provided that a physical change of Load is not involved.'}],
+         [{t:'1.5 Handling in case of Return To Ramp involving a physical change of load will be charged at '},{f:'f2'},{t:'% of the above rates.'}]]});
+const tplUsed=id=>S.tpl.paras.flat().filter(x=>x.f===id).length;
+const tplField=id=>S.tpl.fields.find(f=>f.id===id);
+function tplHTML(){
+  const upd=S.mode==='updated',T=S.tpl;
+  const nav=[['Home','M3 21V9l6-4v16M9 21V12h9v9'],['Agreements','M6 3h9l3 3v15H6zM9 11h6M9 15h6','sub','Submission inbox'],['Templates','M6 3h9l3 3v15H6z','tpl'],['Clients','M5 20a4 4 0 0 1 8 0M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6'],['Network','M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18M12 3a9 9 0 1 0 0 18'],['Pricing','M12 3v18M16 7c0-2-8-2-8 1s8 2 8 5-8 3-8 1'],['People','M5 20a4 4 0 0 1 8 0M9 12a3 3 0 1 0 0-6 3 3 0 0 0 0 6']];
+  const subs={sub:[['Submission inbox',0]],tpl:[['Templates',1],['Section library',0],['Main Agreement',0]]};
+  const side=nav.map(n=>`<div class="nv${n[0]==='Templates'?' on0':''}"><u><svg viewBox="0 0 24 24"><path d="${n[1]}"/></svg></u>${n[0]}</div>${n[2]?subs[n[2]].map(x=>`<div class="nv sub${x[1]?' on':''}"><u><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/></svg></u>${x[0]}</div>`).join(''):''}`).join('');
+  const para=p=>`<p class="tp">${p.map(x=>x.t!=null?esc(x.t):upd?`<span class="chipf">${esc(tplField(x.f).label)}</span>`:`<span class="brace">{{${tplField(x.f).key}}}</span>`).join('')}</p>`;
+  const q=T.q.trim().toLowerCase(),list=T.fields.filter(f=>!q||f.label.toLowerCase().includes(q));
+  const pick=upd&&T.picker?`<div class="pick${hl(29,'New: pick a field from a list')}">${T.newOpen?`<div class="nfm${hl(30,'New: create a field in plain words')}"><b>New field</b>
+    <label class="fl" for="nf-name">What should it be called?</label><input class="inp" id="nf-name" data-tpl="nfname" value="${esc(T.nf.name)}" placeholder="e.g. Late payment charge" autocomplete="off">
+    <label class="fl" for="nf-type" style="margin-top:6px">What kind of value is it?</label><select class="sel" id="nf-type" data-tpl="nftype">${FTYPES.map(t=>`<option${T.nf.type===t?' selected':''}>${t}</option>`).join('')}</select>
+    <label class="fl" for="nf-def" style="margin-top:6px">Default value <span class="muted">(optional)</span></label><input class="inp" id="nf-def" data-tpl="nfdef" value="${esc(T.nf.def)}" placeholder="${FEX[T.nf.type]}" autocomplete="off">
+    <div class="prev">It will appear in the text as <span class="chipf">${esc(T.nf.name.trim()||'Your field name')}</span></div>
+    <div class="ccb"><button class="btn sm" type="button" data-act="tplback">Back</button><button class="btn sm pri" type="button" data-act="tplcreate" ${T.nf.name.trim()?'':'disabled'}>Create and insert</button></div></div>`
+    :`<input class="inp" id="pk-q" data-tpl="q" value="${esc(T.q)}" placeholder="Search fields" autocomplete="off">
+    <div class="pl2">${list.map(f=>`<button type="button" class="pi" data-act="tplins" data-v="${f.id}"><b>${esc(f.label)}</b><span class="muted">${f.type}</span></button>`).join('')||'<div class="muted" style="padding:8px">No field with that name.</div>'}</div>
+    <button type="button" class="pi new" data-act="tplnew">+ Create a new field</button>`}</div>`:'';
+  const toolbar=`<div class="tbar"><b>B</b><i>I</i><u>U</u><span class="sep"></span><span>•≡</span><span>1≡</span><span class="sep"></span><span>≡</span><span>≣</span><span>≡</span><span class="sep"></span>${upd?`<button type="button" class="insf${hl(29,'New: Insert field')}" data-act="tplpick">+ Insert field ▾</button>${pick}`:''}<span class="tl">Setup Checkboxes</span><span class="tl">Setup Comments</span></div>`;
+  const vars=upd?`<div class="fpanel${hl(31,'New: all fields in one place')}"><h5>Fields in this section <em>${T.fields.length}</em></h5><table class="tb ftb"><tr><th>Field name</th><th>Type</th><th>Value comes from</th><th>Used</th><th></th></tr>${T.fields.map(f=>`<tr><td><input class="inp sm fn" id="fl-${f.id}" data-tpl="label" data-id="${f.id}" value="${esc(f.label)}"></td><td><i class="pill">${f.type}</i></td><td><select class="sel sm" data-tpl="src" data-id="${f.id}">${['Company pricing','Default value'].map(o=>`<option${f.src===o?' selected':''}>${o}</option>`).join('')}</select>${f.src==='Default value'?` <input class="inp sm" style="width:80px" data-tpl="def" id="fd-${f.id}" data-id="${f.id}" value="${esc(f.def)}" placeholder="${FEX[f.type]}">`:''}</td><td>${tplUsed(f.id)}×</td><td>${tplUsed(f.id)?`<span class="muted" title="Remove it from the text first">In use</span>`:`<button class="lnk" type="button" data-act="tpldel" data-v="${f.id}">Delete</button>`}</td></tr>`).join('')}</table><p class="muted" style="margin:6px 0 0">Rename a field here and it changes everywhere it is used.</p></div>`
+   :`<div class="fpanel"><h5>Variables</h5><div class="vrow"><span>technical_landing_handling_charge</span><span class="inp ph">Enter default value</span></div></div>`;
+  const conv=upd&&S.step===28?`<div class="note">2 places that used {{ }} were converted to fields automatically.</div>`:'';
+  const main=`<div class="crumb">‹ Back to Templates &nbsp;/&nbsp; <b>Template builder</b></div>
+   <div class="tgrid"><div class="tyr"><div class="yr">2027</div><div class="yc">Main Agreement<br><span class="muted">Year-2027</span></div><div class="yc">Annex A<br><span class="muted">Year-2027</span></div><div class="yc on">Annex B<br><span class="muted">Year-2027</span></div></div>
+   <div class="tmid"><div class="tst"><span>1 Main Agreement · saved</span><span>2 Annex A · saved</span><span class="on">3 Annex B · saved</span></div>
+    <div class="scroll tsc"><div class="hrow"><div><label class="fl">Heading No.:</label><div class="inp ph2">1</div></div><div style="flex:1"><label class="fl">Heading:</label><div class="inp ph2">HANDLING SERVICES AND CHARGES</div></div></div>
+    <label class="fl" style="margin-top:10px">Text Editor</label><div class="edbox">${toolbar}<div class="edt${hl(28,'New: fields, not curly braces')}" style="position:relative">${T.paras.map(para).join('')}</div></div>${conv}${vars}</div></div>
+   <div class="tpal">${['Heading','Heading No.','Sub-heading','Sub-child','Input Box','Text editor','Text Area','Table','Checkbox'].map(x=>`<div class="pa">${x}</div>`).join('')}<div class="btn" style="margin-top:8px;text-align:center">Cancel</div><div class="btn" style="background:#5CB85C;color:#fff;text-align:center">Save</div></div></div>`;
+  return `<div class="a-head"><div class="logo"><svg viewBox="0 0 32 32"><g fill="none" stroke-width="2"><circle cx="16" cy="9" r="4" stroke="#EE8A2D"/><circle cx="9" cy="19" r="4" stroke="#7B3F98"/><circle cx="23" cy="19" r="4" stroke="#7B3F98"/></g></svg><span><span class="i">Indo</span><span class="t">Thai</span></span></div><div class="a-user"><div class="av"></div><div><b>Admin User</b><span>SuperAdmin</span></div></div></div>
+  <div class="a-body"><div class="a-side">${side}</div><div class="a-main" style="padding-top:12px">${main}</div></div>`;
+}
+
+
+/* ---------------- final draft (summary) ---------------- */
+const FINAL=[
+ {n:1,name:'Multi-airport SGHA',go:0,who:'Client',steps:'15 changes',today:'One airport per SGHA, details retyped each time, and half-filled SGHAs are hard to find.',
+  upd:['Select several airports at once and fill each in its own tab','Copy details, Annex A and Annex B from a filled airport, with a summary check','Submit all together or one by one','Drafts with autosave and Save and exit','A simple view when only one airport is chosen']},
+ {n:2,name:'Sequential agreement review',go:15,who:'Client',steps:'5 changes',today:'Accordions and tabs let the client scroll and skip clauses.',
+  upd:['One article, subsection or charge per page, reached only with Next section','Annex A is 10 sections of 5 subsections, Annex B is 20 subsections','Done, Current and Locked list with a progress bar','Each airport walks through its own sections']},
+ {n:3,name:'Custom clauses',go:20,who:'Client',steps:'4 changes',today:'No way to propose extra terms in the portal. They are agreed by email.',
+  upd:['Propose a clause on any page of the Main Agreement, Annex A or Annex B','Shown as pending admin approval, with Edit and Withdraw','Counted for each airport on Review and submit']},
+ {n:4,name:'Admin: custom clause approval',go:24,who:'Admin',steps:'4 changes',today:'The inbox shows no sign of extra terms.',
+  upd:['Submissions with custom clauses are flagged and filterable','Each clause is shown with where it was added','Approve with a final number, edit, or decline with a reason','Approve the submission once every clause has a decision']},
+ {n:5,name:'Admin: template fields',go:28,who:'Admin',steps:'4 changes',today:'Variables are typed as {{ code }} by hand, and a typo breaks them silently.',
+  upd:['Fields shown as plain-language chips, not curly braces','Insert a field from a searchable list','Create a field in plain words, with a type and default','Manage and rename all fields in one place']}
+];
+const JOURNEY=[
+ {lane:'Client',nodes:[
+  {f:1,go:0,u:'Choose several airports',e:'Choose one airport'},
+  {f:1,go:2,u:'Fill details per airport, with copy tools',e:'Fill details for the one airport'},
+  {f:2,go:15,u:'Agreement one page at a time',e:'Scroll, open, then next'},
+  {f:3,go:20,u:'Propose custom clauses',e:'Agree extras by email'},
+  {f:1,go:10,u:'Submit all or one by one',e:'Submit one SGHA'}]},
+ {lane:'Admin',nodes:[
+  {f:4,go:24,u:'Spot flagged submissions',e:'Open each submission'},
+  {f:4,go:26,u:'Approve, edit or decline each clause',e:'No clause review'},
+  {f:4,go:27,u:'Approve the submission',e:'Approve the submission'},
+  {f:5,go:28,u:'Build templates with fields',e:'Type {{ }} by hand'}]}
+];
+const ASSUME=[
+ 'A copied airport still walks through every section one by one.',
+ 'Annex A has 10 sections of 5 subsections and Annex B has 20 subsections. Titles beyond what you shared are placeholders.',
+ 'Proposed clauses are numbered C1, C2 per part, and admin assigns the final number such as 1.11 on approval.',
+ 'A submission with custom clauses is sent as usual and stays pending until admin has decided on every clause.',
+ 'Declined clauses carry a reason that the client sees.',
+ 'A template field gets its value from company pricing or from a default entered in the template.',
+ 'The client-side view of approved and declined clauses is described but not mocked up.',
+ 'Still needed: the screenshot of where half-filled SGHAs are saved today, for the Drafts comparison.',
+ 'Client and admin logins live at separate addresses, shown as /client/login and /admin/login. The exact addresses are placeholders.',
+ 'The admin creates every SGHA. The client cannot start one, and cannot change company details, rate, template, prices or services. They change Annex A and Annex B selections and propose custom clauses.',
+ 'Client changes are compared with what IndoThai sent. An airport with no changes counts as accepted as sent.',
+ 'The admin accepts or returns the whole set of client changes for an airport, not item by item.',
+ 'Ramp and COMP are always both included. Cargo and additional services are removed everywhere, including the PDF.'
+];
+function finalHTML(){
+  const upd=S.mode==='updated',st=34;
+  let body='';
+  if(st===32){
+    body=`<h2>Final draft: everything that changes</h2><p class="sub">${upd?'Five features across the client portal and the admin. Open any one to see its steps.':'What each area looks like today.'}</p>
+    <div class="scroll"><div class="fgrid">${FINAL.map(f=>`<div class="fc2"><div class="fch"><i class="fn">${f.n}</i><div><b>${f.name}</b><span class="muted"> · ${f.who} · ${f.steps}</span></div></div>${upd?`<ul>${f.upd.map(x=>`<li>${x}</li>`).join('')}</ul><button class="lnk" type="button" data-act="gostep" data-v="${f.go}">View these steps →</button>`:`<p class="tdy">${f.today}</p>`}</div>`).join('')}</div></div>`;
+  } else if(st===33){
+    body=`<h2>Final draft: the journey end to end</h2><p class="sub">${upd?'How a submission now moves from the client to the admin. Open any step to see it.':'How the same journey works today.'}</p>
+    <div class="scroll">${JOURNEY.map(l=>`<div class="lane"><div class="ln">${l.lane}</div><div class="nodes">${l.nodes.map((n,i)=>`${i?'<span class="arr">→</span>':''}${upd?`<button type="button" class="nd f${n.f}" data-act="gostep" data-v="${n.go}"><i>${n.f}</i>${n.u}</button>`:`<div class="nd ex"><i>·</i>${n.e}</div>`}`).join('')}</div></div>`).join('')}
+    <div class="legend">${upd?FINAL.map(f=>`<span><i class="fn">${f.n}</i>${f.name}</span>`).join(''):''}</div></div>`;
+  } else {
+    body=`<h2>Final draft: decisions to confirm</h2><p class="sub">Assumptions I made while building this. Anything marked wrong gets changed before the final version.</p>
+    <div class="scroll"><ol class="asm">${ASSUME.map(x=>`<li>${x}</li>`).join('')}</ol></div>`;
+  }
+  return `<div class="a-head"><div class="logo"><svg viewBox="0 0 32 32"><g fill="none" stroke-width="2"><circle cx="16" cy="9" r="4" stroke="#EE8A2D"/><circle cx="9" cy="19" r="4" stroke="#7B3F98"/><circle cx="23" cy="19" r="4" stroke="#7B3F98"/></g></svg><span><span class="i">Indo</span><span class="t">Thai</span></span></div><div class="a-user"><div><b>SGHA redesign</b><span>Final draft</span></div></div></div>
+  <div class="a-body"><div class="a-main" style="padding:18px 30px 16px">${body}</div></div>`;
+}
+
+
+/* ---------------- copy review reminder ---------------- */
+function noticeHTML(){
+  const n=S.notice;if(!n)return '';
+  const who=n.cities.join(' and ')||'the other airports';
+  const msg={
+    details:`Details were copied to ${who}. Copied details may not suit every airport, so check each airport's details before continuing.`,
+    A:`The Annex A selection was copied to ${who}. Services and clauses can differ by airport, so check each Annex A before continuing.`,
+    B:`The Annex B charges and aircraft were copied to ${who}. Rates and aircraft can differ by airport, so check each Annex B before continuing.`
+  }[n.kind];
+  const tag=n.kind==='details'?hl(5,'New: review reminder'):n.kind==='B'?hl(9,'New: review reminder'):hl(8,'New: review reminder');
+  return `<div class="overlay"><div class="modal nmodal${tag}" role="alertdialog" aria-label="Review the agreement"><div class="nic">!</div>
+   <h3>Copied. Please still review the agreement</h3><p class="m-sub">${msg}</p>
+   <p class="m-sub" style="margin-top:8px">Copying fills things in for you, but each airport's SGHA must be reviewed and confirmed before it is submitted.</p>
+   <div class="m-foot"><button class="btn pri" type="button" data-act="nok" autofocus>I will review it</button></div></div></div>`;
+}
+
+
+/* ---------------- resume drafts: login pop-up and New SGHA banner ---------------- */
+function draftMini(d,btn){
+  return `<div class="dmini"><div><b>${d.selected.map(x=>ap(x).city).join(', ')}</b><div class="muted">${d.selected.length} airport${d.selected.length>1?'s':''} · ${d.screen==='details'?'Agreement details':'Agreement'} · Saved ${d.saved}</div><div class="muted">Next: <b>${draftNext(d)}</b></div></div><button class="btn sm pri" type="button" data-act="resume" data-id="${d.id}">${btn||'Resume'}</button></div>`;
+}
+function loginHTML(){
+  if(!S.login||!S.drafts.length)return '';
+  const n=S.drafts.length;
+  return `<div class="overlay"><div class="modal lmodal${hl(40,'New: resume drafts on login')}" role="dialog" aria-label="Resume a draft">
+   <h3>Welcome back. Pick up where you left off?</h3>
+   <p class="m-sub">You have ${n} unfinished SGHA${n>1?'s':''}. Your progress was saved automatically.</p>
+   ${S.drafts.slice(0,2).map(d=>draftMini(d)).join('')}
+   <div class="m-foot" style="justify-content:space-between"><button class="lnk" type="button" data-act="lall">View all drafts (${n})</button><button class="btn" type="button" data-act="lnew">Start a new SGHA</button></div></div></div>`;
+}
+function draftBanner(){
+  if(!S.rd||!S.drafts.length)return '';
+  const n=S.drafts.length,d=S.drafts[0];
+  return `<div class="dbanner${hl(41,'New: continue your draft')}"><div class="dbh"><b>Continue a draft</b><span class="muted"> · ${n} unfinished SGHA${n>1?'s':''}</span><button class="lnk" type="button" data-act="lall" style="margin-left:auto">View all drafts</button></div>${draftMini(d,'Continue')}</div>`;
+}
+
+/* ---------------- v2: separate logins, admin creates, client reviews ---------------- */
+const IT=Object.fromEntries(ANNEX_A.flatMap(s=>s.items.map(i=>[i.id,i])));
+const RV_BASE=SEL_A.slice();
+const CLIENTS=[{id:'sia',name:'Singapore Airlines',who:'Priya Sharma',ap:'CCU, VNS, BBI'},{id:'mal',name:'Malindo Airways SDN BHD',who:'Arjun Rao',ap:'CCU'},{id:'tha',name:'Thai AirAsia',who:'Niran Phan',ap:'BBI, JJR'},{id:'drk',name:'Druk Air',who:'Tashi Dorji',ap:'CCU'}];
+const PIPE=[['IndoThai drafts','a'],['Sent to client','a'],['Client reviewing','c'],['Changes submitted','c'],['IndoThai reviews','a'],['Completed','a']];
+const v2Init=()=>({view:null,tab:'all',cl:'sia',sent:false,sel:RV_BASE.slice(),sub:0,summary:false,submitted:{},open:null,adm:null,note:'Please review Annex A for Bhubaneswar. Everything else is as discussed.',retnote:''});
+const dvState=(id,sel)=>{const b=RV_BASE.includes(id),c=sel.includes(id);return b===c?(c?'on':'off'):c?'add':'rem';};
+const dvCount=(sel,ids)=>{let p=0,m=0;(ids||ALLA).forEach(id=>{const s=dvState(id,sel);if(s==='add')p++;if(s==='rem')m++;});return[p,m];};
+const dvBadge=([p,m])=>p||m?`<span class="dvd">${p?`<b class="p">+${p}</b>`:''}${m?`<b class="m">−${m}</b>`:''}</span>`:'';
+const dvRow=(id,s,who)=>`<div class="al dv-${s}" style="cursor:default"><span class="cb${s==='add'?' on':''}"><s></s></span><b>${id}</b><span class="dvx">${IT[id].t}</span>${s==='add'?`<em class="dvt add">Added by ${who}</em>`:''}</div>`;
+const pipeHTML=(cur,tag)=>`<div class="pipe${tag||''}">${PIPE.map((p,i)=>`<span class="pp2 ${p[1]} ${i<cur?'done':i===cur?'cur':''}">${i<cur?'✓ ':''}${p[0]}</span>`).join('<span class="arr">›</span>')}</div>`;
+const withStep=(n,fn)=>{const s=S.step;S.step=n;try{return fn();}finally{S.step=s;}};
+
+function presetV2(i){
+  const V=S.v2;
+  S.role=(i<=45||i===52||i===53||i===54||i===55)?'admin':'client';
+  S.selected=[];S.screen='v2';
+  if(i===44||i===46)S.screen='choose';
+  if(i===48||i===49||i===51)V.sel=RV_BASE.filter(x=>x!=='1.1.3');
+  if(i===49||i===51)V.sel.push('1.1.1.2');
+  if(i===50){V.sel=RV_BASE.filter(x=>x!=='1.1.3'&&x!=='1.2.2').concat('1.1.1.2');V.sub=3;V.summary=true;}
+  if(i===53){S.adm.open='r3';V.open='s1';}
+  if(i===54||i===55){S.screen='details';S.selected=['ccu','vns','bbi'];S.active=i===55?'vns':'ccu';S.data.ccu=full();S.data.vns={...blank(),ft:i===55?[]:['Schedule'],app:'Domestic'};}
+  if(i===56){preset(17);S.step=56;S.showAddl=true;S.role='client';}
+}
+
+function landingEx(){
+  return `<div class="lp-bar"><span class="lp-dots"><u></u><u></u><u></u></span><span class="lp-url">sgha.indothai.com</span></div>
+  <div class="lnd"><div class="c"><small>Are You</small><b>Client</b><span class="btn pri">CLICK HERE</span></div><div class="e"><small>Are You</small><b>Employee</b><span class="btn" style="background:var(--purple);border-color:var(--purple);color:#fff">CLICK HERE</span></div><div class="lnd-lg">${LOGO}</div></div>`;
+}
+function loginPage(kind){
+  const cl=kind==='client',n=cl?42:43;
+  return `<div class="lp-bar"><span class="lp-dots"><u></u><u></u><u></u></span><span class="lp-url${hl(n,'New: its own address')}">🔒 sgha.indothai.com/${cl?'client':'admin'}/login</span></div>
+  <div class="lp"><div class="lp-art ${cl?'c':'a'}">${LOGO}<h2>${cl?'Client portal':'Admin portal'}</h2><p>${cl?'Review the SGHAs IndoThai prepares for you, request changes and submit them back.':'Create SGHAs for clients, review the changes they send back, and manage templates.'}</p></div>
+  <div class="lp-form"><div class="lp-card${hl(n,cl?'New: client-only login':'New: admin-only login')}"><h3>${cl?'Client login':'Employee / Admin login'}</h3><p class="m-sub">${cl?'Sign in with the email registered for your airline.':'Sign in with your IndoThai employee account.'}</p>
+   <label class="fl" for="lg-u">${cl?'Email':'Employee ID or email'}</label><input class="inp" id="lg-u" value="${cl?'priya.sharma@example.com':'admin@indothai.com'}" autocomplete="off">
+   <label class="fl" for="lg-p" style="margin-top:10px">Password</label><input class="inp" id="lg-p" type="password" value="password" autocomplete="off">
+   <button class="btn pri" type="button" style="width:100%;justify-content:center;margin-top:16px" data-act="gostep" data-v="${cl?46:44}">Sign in</button>
+   <div class="lp-links">Forgot password${cl?' · Register your airline':''}</div></div>
+   <p class="muted">${cl?'IndoThai staff sign in on the admin login page.':'Clients sign in on the client login page.'}</p></div></div>`;
+}
+
+function v2CreateHTML(){
+  const V=S.v2;
+  const rows=CLIENTS.map(c=>`<button type="button" class="row${V.cl===c.id?' on':''}" data-act="v2cl" data-v="${c.id}"><span class="l"><span class="cb${V.cl===c.id?' on':''}"><s></s></span><b>${c.name}</b><span class="muted">${c.who}</span></span><span class="muted">Operates at ${c.ap}</span></button>`).join('');
+  return shell(`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>Create SGHA</b></div>
+   <div class="stp three"><div class="st on"><i>1</i>Choose client</div><div class="st"><i>2</i>Choose airports</div><div class="st"><i>3</i>Agreement details</div></div>
+   <h2>Who is this SGHA for?</h2><p class="sub">Pick the client. Then choose the airports, fill in the agreement and send it to the client to review.</p>
+   <div class="scroll"><div class="${hl(44,'New: admin picks the client')}">${rows}</div></div>
+   <div class="a-foot"><span class="muted">Clients no longer start SGHAs themselves. They review what you send.</span><div class="btns"><button class="btn" type="button" tabindex="-1">Cancel</button><button class="btn pri" type="button" data-act="gostep" data-v="0">Next: Choose airports →</button></div></div>`,'New SGHA');
+}
+function v2SendHTML(){
+  const V=S.v2;
+  const rows=['ccu','vns','bbi'].map(x=>`<tr><td><b>${ap(x).city}</b> ${ap(x).code}</td><td><span class="ok">✓</span></td><td>${SEL_A.length} of ${ALLA.length} items</td><td>${x==='vns'?1:2} aircraft</td><td><i class="pill ${V.sent?'pend':'complete'}">${V.sent?'Sent to client':'Ready to send'}</i></td></tr>`).join('');
+  return shell(`<div class="crumb">‹ Back to Review and send &nbsp;/&nbsp; <b>Send to client</b></div>
+   ${pipeHTML(V.sent?1:0)}
+   <h2>Send to Singapore Airlines</h2><p class="sub">These selections become IndoThai’s proposal. The client reviews them, changes what they need and submits back to you.</p>
+   <div class="scroll"><div class="card" style="padding:6px 10px"><table class="tb"><tr><th>Airport</th><th>Main Agreement</th><th>Annex A</th><th>Annex B</th><th>Status</th></tr>${rows}</table></div>
+   <div class="card${hl(45,'New: note and review-by date')}" style="padding:12px 14px;margin-top:12px"><label class="fl" for="v2-note">Note to the client <span class="muted">(optional)</span></label><textarea class="inp ta" id="v2-note" style="width:100%;min-height:64px" data-v2="note">${esc(V.note)}</textarea>
+    <div style="display:flex;gap:16px;margin-top:10px;align-items:flex-end"><div style="width:200px"><span class="fl">Review by</span><div class="inp" style="display:flex;align-items:center">20/12/2026</div></div><div class="muted">The client gets an email and sees it in their Submission inbox.</div></div></div></div>
+   <div class="a-foot"><span class="muted">${V.sent?'Sent. Editing is locked while the client reviews. You can recall it until they submit.':'3 airports ready to send.'}</span><div class="btns">${V.sent?'<button class="btn" type="button" data-act="v2recall">Recall</button>':'<button class="btn" type="button" tabindex="-1">Save and exit</button>'}<button class="btn pri${hl(45,'New: Send to client')}" type="button" data-act="v2send" ${V.sent?'disabled':''}>${V.sent?'Sent ✓':'Send to client →'}</button></div></div>${toastHTML()}`,'New SGHA');
+}
+const INBOX=[
+ {id:'i1',aps:['ccu','vns','bbi'],sent:'Today',st:['pend','To review'],tab:'review',where:'Review by 20 Dec',open:47,btn:'Start review'},
+ {id:'i2',aps:['jjr'],sent:'2 Dec',st:['partial','Reviewing'],tab:'review',where:'Annex B next · 2 changes so far',open:49,btn:'Continue review'},
+ {id:'i3',aps:['ccu'],sent:'18 Nov',st:['pend','Changes submitted'],tab:'sub',where:'With IndoThai since 21 Nov',btn:'Open',pipe:3,ch:[1,3],cc:1,hist:[['v1','Sent by IndoThai','18 Nov'],['v2','You submitted changes','21 Nov']]},
+ {id:'i4',aps:['bbi'],sent:'2 Oct',st:['complete','Completed'],tab:'done',where:'Completed 9 Oct',btn:'Open',pipe:5,ch:[0,0],cc:0,hist:[['v1','Sent by IndoThai','2 Oct'],['v2','You accepted it as sent','5 Oct'],['v3','Completed by IndoThai','9 Oct']]}];
+const INBOX_TABS=[['all','All'],['review','To review'],['sub','Submitted'],['done','Completed']];
+function v2InboxHTML(){
+  const V=S.v2,it=INBOX.find(x=>x.id===V.view);
+  const names=x=>x.aps.map(a=>`${ap(a).city} (${ap(a).code})`).join(', ');
+  if(it){
+    const rows=it.aps.map(a=>`<tr><td><b>${ap(a).city}</b> ${ap(a).code}</td><td><span class="ok">✓</span></td><td><span class="ok">✓</span> ${dvBadge(it.ch)||'<span class="muted">No changes</span>'}</td><td><span class="ok">✓</span></td><td>${it.cc?`<b>${it.cc}</b> <i class="pill pend">Awaiting IndoThai</i>`:'<span class="muted">None</span>'}</td></tr>`).join('');
+    return shell(`<div class="crumb"><button class="lnk${hl(46,'New: back to all from any submission')}" type="button" data-act="v2view" data-v="">‹ Back to all submissions</button> &nbsp;/&nbsp; <b>${names(it)}</b></div>
+      ${pipeHTML(it.pipe)}
+      <h2>${names(it)} · SGHA 2027</h2><p class="sub">Sent by IndoThai on ${it.sent} · ${it.where} <i class="pill ${it.st[0]}">${it.st[1]}</i></p>
+      <div class="scroll"><div class="card" style="padding:6px 10px"><table class="tb"><tr><th>Airport</th><th>Main Agreement</th><th>Annex A</th><th>Annex B</th><th>Custom clauses</th></tr>${rows}</table></div>
+      <div class="card" style="padding:10px 14px;margin-top:12px"><div class="msec" style="margin-top:0">History</div>${it.hist.map(h=>`<div class="row" style="cursor:default"><span class="l"><b>${h[0]}</b>${h[1]}</span><span class="muted">${h[2]}</span></div>`).join('')}</div></div>
+      <div class="a-foot"><span class="muted">${it.tab==='done'?'This SGHA is final. Download it any time from here.':'Nothing to do. You are told when IndoThai completes it or sends it back.'}</span><div class="btns"><button class="btn dark" type="button" data-act="v2view" data-v="">← Back to all submissions</button>${it.tab==='done'?'<button class="btn pri" type="button" tabindex="-1">Download PDF</button>':''}</div></div>`,'Submission inbox');
+  }
+  const tab=V.tab||'all',list=INBOX.filter(x=>tab==='all'||x.tab===tab);
+  const tabs=`<div class="atabs${hl(46,'New: one inbox for every SGHA')}">${INBOX_TABS.map(([k,l])=>`<button type="button" class="at${k===tab?' on':''}" data-act="v2tab" data-v="${k}" style="border:0;background:${k===tab?'var(--orange-soft)':'none'}">${l} <em class="${k==='review'?'b1':k==='sub'?'b2':k==='done'?'b3':'b5'}">${k==='all'?INBOX.length:INBOX.filter(x=>x.tab===k).length}</em></button>`).join('')}</div>`;
+  const cards=list.map(x=>`<div class="dcard"><div class="dhead"><div><b>${x.aps.map(a=>ap(a).city).join(', ')}</b><div class="muted">${x.aps.length} airport${x.aps.length>1?'s':''} · Sent by IndoThai · ${x.sent}</div></div><i class="pill ${x.st[0]}">${x.st[1]}</i></div>
+      ${x.id==='i1'?`<div class="banner">“${esc(S.v2.note)}”</div>`:''}
+      <div class="daps">${x.aps.map(a=>`<div class="dap"><b>${ap(a).city}</b> <span class="muted">${ap(a).code}</span><i class="pill ${x.st[0]}">${x.st[1]}</i>${x.ch?dvBadge(x.ch):''}</div>`).join('')}</div>
+      <div class="dfoot"><span>${x.where}</span><div class="btns"><button class="btn sm${x.open?' pri':''}" type="button" data-act="${x.open?'gostep':'v2view'}" data-v="${x.open||x.id}">${x.btn}</button></div></div></div>`).join('');
+  return shell(`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>Submission inbox</b></div><h2>Submission inbox</h2><p class="sub">Every SGHA IndoThai prepares for you, in one place. Open one to review it or to see where it stands.</p>
+    ${tabs}<div class="scroll"><div class="dlist">${cards||'<div class="gate">Nothing here.</div>'}</div></div>`,'Submission inbox');
+}
+function v2ReviewHTML(){
+  const V=S.v2,sub=ANNEX_A[V.sub],tot=dvCount(V.sel),n=tot[0]+tot[1];
+  const tabs=['ccu','vns','bbi'].map(x=>`<button type="button" class="tab${x==='ccu'?' on':''}" tabindex="-1"><b>${ap(x).city} (${ap(x).code})</b><span>${x==='ccu'?(n?`<i class="pill pend">${n} change${n>1?'s':''}</i>`:'<i class="pill none">No changes</i>'):'<i class="pill none">Not reviewed</i>'}</span></button>`).join('');
+  let rail=`<button type="button" class="rl done" disabled><span class="ri">✓</span><span>Main Agreement</span></button><button type="button" class="rl sec cur" disabled><span class="ri">1</span><span>Section 1</span></button>`;
+  rail+=ANNEX_A.map((s,i)=>`<button type="button" class="rl subr ${i===V.sub?'cur':'done'}" data-act="v2sub" data-v="${i}"><span class="ri">${i===V.sub?'':'✓'}</span><span>${s.sub} ${s.title}</span>${dvBadge(dvCount(V.sel,s.items.map(x=>x.id)))}</button>`).join('');
+  rail+=`<button type="button" class="rl subr lock" disabled><span class="ri">${LOCKSM}</span><span>1.5 Other services</span></button>`;
+  for(let k=2;k<=10;k++)rail+=`<button type="button" class="rl sec lock" disabled><span class="ri">${LOCKSM}</span><span>Section ${k}</span></button>`;
+  const list=sub.items.map(it=>{const st=dvState(it.id,V.sel),on=V.sel.includes(it.id);
+    const tag=st==='add'?`<em class="dvt add">Added by you</em><span class="lnk" data-act="v2undo" data-v="${it.id}">Undo</span>`:st==='rem'?`<span class="lnk" style="margin-left:auto" data-act="v2undo" data-v="${it.id}">Undo</span>`:'';
+    const h=st==='rem'?hl(48,'New: unchecked point stays, highlighted'):st==='add'?hl(49,'New: added point turns green'):'';
+    return `<button type="button" class="al d${it.d} dv-${st}${h}" data-act="v2item" data-v="${it.id}"><span class="cb${on?' on':''}"><s></s></span><b>${it.id}</b><span class="dvx">${it.t}</span>${tag}</button>`;}).join('');
+  const legend=`<div class="dvleg${hl(47,'New: IndoThai’s ticks are the starting point')}"><span><s class="lgd on"></s>Ticked by IndoThai</span><span><s class="lgd add"></s>Added by you</span><span><s class="lgd rem"></s>Unchecked</span><span class="muted" style="margin-left:auto">${n?`${n} change${n>1?'s':''} at Kolkata`:'No changes yet'}</span></div>`;
+  const ch=ALLA.map(id=>[id,dvState(id,V.sel)]).filter(x=>x[1]==='add'||x[1]==='rem');
+  const sum=V.summary?`<div class="overlay"><div class="modal wide${hl(50,'New: summary shows your changes')}"><h3 style="font-size:19px">Annex A summary · Kolkata</h3><p class="m-sub">Only what you changed from IndoThai’s version. Everything else stays as they proposed.</p>
+    <div class="seg" style="margin-bottom:10px"><button class="on" type="button">Your changes (${ch.length})</button><button type="button" tabindex="-1">Everything</button></div>
+    ${ch.length?ch.map(([id,s])=>dvRow(id,s,'you')).join(''):'<div class="gate">No changes. Kolkata will be accepted as IndoThai sent it.</div>'}
+    <div class="msec" style="color:#2f6fe4">Service types</div><div><span class="svpill">Ramp</span><span class="svpill">COMP</span> <span class="muted">included automatically</span></div>
+    <div class="m-foot"><button class="btn" type="button" data-act="v2sumclose">Back to Annex A</button><button class="btn pri" type="button" data-act="gostep" data-v="51">✓ Continue to Annex B</button></div></div></div>`:'';
+  const prev=V.sub>0?`<button class="btn dark" type="button" data-act="v2sub" data-v="${V.sub-1}">← Previous section</button>`:'<button class="btn dark" type="button" tabindex="-1">← Back to Main Agreement</button>';
+  const next=V.sub<ANNEX_A.length-1?`<button class="btn pri" type="button" data-act="v2sub" data-v="${V.sub+1}">Next section →</button>`:'<button class="btn pri" type="button" data-act="v2sum">Continue to Annex A summary →</button>';
+  return shell(`<div class="crumb"><button class="lnk" type="button" data-act="gostep" data-v="46">‹ Back to Submission inbox</button> &nbsp;/&nbsp; <b>Review SGHA</b></div>
+    <div class="card" style="margin-bottom:10px"><div class="tabs">${tabs}</div></div>
+    <div class="stp three"><div class="st done"><i>✓</i>Main Agreement</div><div class="st on"><i>2</i>Annex A</div><div class="st"><i>3</i>Annex B</div></div>
+    <div class="scroll seq"><div class="reader"><div class="rail">${rail}</div><div class="rmain">
+     <div class="rhead"><div><b>Section 1 of 10, subsection ${V.sub+1} of 5</b><span class="muted"> · Annex A · Kolkata (CCU)</span></div><div class="rprog"><i style="width:${(V.sub+1)*2}%"></i></div>${svcRow(blank())}</div>${legend}
+     <div class="rpage"><div class="banner">IndoThai prepared this SGHA for you. The ticks are their proposal. Tick or untick anything that should change. Every change is highlighted and sent back to IndoThai.</div><div class="aitems"><h4>${sub.sub} ${sub.title}</h4>${list}</div></div></div></div></div>
+    <div class="a-foot"><span class="muted">Kolkata: ${n?dvBadge(tot)+'compared with IndoThai’s version':'no changes yet'}</span><div class="btns"><button class="btn" type="button" data-act="gostep" data-v="46">Save and exit</button>${prev}${next}</div></div>${sum}${toastHTML()}`,'Submission inbox');
+}
+function v2SubmitHTML(){
+  const V=S.v2,c=dvCount(V.sel);
+  const R=[{id:'ccu',a:c,b:[0,1],cc:1},{id:'vns',a:[0,0],b:[0,0],cc:0},{id:'bbi',a:[2,0],b:[0,0],cc:0}];
+  const rows=R.map(r=>{const n=r.a[0]+r.a[1]+r.b[0]+r.b[1],chg=n||r.cc,done=V.submitted[r.id];
+    const act=done?'<span class="muted">With IndoThai</span>':chg?`<button class="btn sm pri" type="button" data-act="v2submit" data-v="${r.id}">Submit changes</button>`:`<button class="btn sm" type="button" data-act="v2submit" data-v="${r.id}">Accept as sent</button>`;
+    return `<tr><td><b>${ap(r.id).city}</b> ${ap(r.id).code}</td><td>${dvBadge(r.a)||'<span class="muted">No changes</span>'}</td><td>${dvBadge(r.b)||'<span class="muted">No changes</span>'}</td><td>${r.cc?`<b>${r.cc}</b> <i class="pill pend">Awaiting IndoThai</i>`:'<span class="muted">None</span>'}</td><td><i class="pill ${done?'complete':chg?'pend':'none'}">${done?(chg?'Changes submitted':'Accepted as sent'):chg?`${n} change${n===1?'':'s'}`:'No changes'}</i></td><td style="text-align:right">${act}</td></tr>`;}).join('');
+  const left=R.filter(r=>!V.submitted[r.id]).length;
+  return shell(`<div class="crumb"><button class="lnk" type="button" data-act="gostep" data-v="46">‹ Back to Submission inbox</button> &nbsp;/&nbsp; <b>Review and submit</b></div>
+    ${pipeHTML(left?2:3)}
+    <h2>Review and submit</h2><p class="sub">Send your changes back to IndoThai. An airport with no changes is accepted as they sent it.</p>
+    <div class="scroll"><div class="card${hl(51,'New: changes per airport, or accept as sent')}" style="padding:6px 10px"><table class="tb"><tr><th>Airport</th><th>Annex A changes</th><th>Annex B changes</th><th>Custom clauses</th><th>Status</th><th></th></tr>${rows}</table></div></div>
+    <div class="a-foot"><span class="muted">${left?`${left} airport${left>1?'s':''} still to submit.`:'Everything is with IndoThai. You are told when they complete it or send it back.'}</span><div class="btns"><button class="btn dark" type="button" data-act="gostep" data-v="47">← Back to the agreement</button><button class="btn pri" type="button" data-act="v2suball" ${left?'':'disabled'}>Submit all (${left}) →</button></div></div>${toastHTML()}`,'Submission inbox');
+}
+function v2AdminHTML(){
+  const V=S.v2;
+  const st1=V.adm==='done'?['complete','Completed']:V.adm==='returned'?['no2','Returned to client']:['pend','Changes submitted'];
+  const R=[{id:'s1',cl:'Singapore Airlines',ap:'CCU',st:st1,ch:[1,3],cc:1,up:'Today, 11:05'},{id:'s2',cl:'Singapore Airlines',ap:'VNS',st:['complete','Accepted as sent'],ch:[0,0],cc:0,up:'Today, 11:02'},{id:'s3',cl:'Singapore Airlines',ap:'BBI',st:['partial','Client reviewing'],ch:null,cc:0,up:'Today, 10:40'},{id:'s4',cl:'Malindo Airways SDN BHD',ap:'CCU',st:['none','Sent to client'],ch:null,cc:0,up:'Yesterday'},{id:'s5',cl:'Thai AirAsia',ap:'JJR',st:['none','IndoThai draft'],ch:null,cc:0,up:'12 Dec'}];
+  const tabs=`<div class="atabs${hl(52,'New: statuses for the round trip')}"><span class="at">Draft <em class="b5">3</em></span><span class="at">Sent to client <em class="b2">12</em></span><span class="at">Client reviewing <em class="b1">9</em></span><span class="at on">Changes submitted <em class="b4">4</em></span><span class="at">Completed <em class="b3">8</em></span><span class="at">Returned <em class="b4">1</em></span></div>`;
+  const rows=R.map(r=>{const open=V.open===r.id;
+    let h=`<tr class="ar${open?' open':''}" ${r.id==='s1'?'data-act="v2open" data-v="s1"':''}><td class="ex">${r.id==='s1'?(open?'⊖':'⊕'):''}</td><td><b>${r.cl}</b></td><td>${r.ap}</td><td><i class="pill ${r.st[0]}">${r.st[1]}</i></td><td${r.id==='s1'?` class="${hl(53,'New: client changes column')}"`:''}>${r.ch?(dvBadge(r.ch)||'<span class="muted">No changes</span>'):'<span class="muted">—</span>'}</td><td>${r.cc?`<i class="pill pend">${r.cc} clause</i>`:'<span class="muted">None</span>'}</td><td class="muted">${r.up}</td></tr>`;
+    if(open)h+=`<tr class="arx"><td colspan="7"><div class="accw${hl(53,'New: same highlights as the client saw')}"><h5>Changes requested by Singapore Airlines <em>compared with what you sent on 10 Dec</em></h5>
+      <div class="msec">Annex A · Kolkata</div>${dvRow('1.1.3','rem','client')}${dvRow('1.2.2','rem','client')}${dvRow('1.1.1.2','add','client')}
+      <div class="msec">Annex B · aircraft</div><div class="al dv-rem" style="cursor:default"><span class="cb"><s></s></span><b>ATR 72-600</b><span class="dvx">ATR 72 · Domestic</span></div>
+      <div class="msec">Custom clauses</div><div class="muted">1 proposed: Ground power. Decide it in the clause review before completing.</div>
+      <label class="fl" for="v2-ret" style="margin-top:10px">Note for the client <span class="muted">(sent if you return it)</span></label><textarea class="inp ta" id="v2-ret" style="width:100%;min-height:46px" data-v2="retnote" placeholder="e.g. 1.1.3 Supervision is required at Kolkata">${esc(V.retnote)}</textarea></div></td></tr>`;
+    return h;}).join('');
+  const foot=V.open==='s1'?`<div class="a-foot"><span class="muted">${V.adm==='done'?'Completed. The client is notified and the tariff is created for Kolkata.':V.adm==='returned'?'Returned. The client sees your note and the SGHA is back in Client reviewing.':'Accept the client’s changes and complete, or send them back with a note.'}</span><div class="btns">${V.adm?'<button class="lnk" type="button" data-act="v2admundo">Change decision</button>':''}<button class="btn" type="button" data-act="v2ret" ${V.adm?'disabled':''}>Return to client</button><button class="btn pri" type="button" data-act="v2acc" ${V.adm?'disabled':''}>Accept changes and complete</button></div></div>`:'';
+  return shell(`<div class="crumb">‹ Back to Home &nbsp;/&nbsp; <b>Submission inbox</b></div><h2>Submission inbox</h2>
+    ${pipeHTML(V.adm==='done'?5:4,hl(52,'New: one status line'))}${tabs}
+    <div class="scroll"><div class="card" style="padding:0"><table class="tb atb"><tr><th></th><th>Client</th><th>Airport</th><th>Status</th><th>Client changes</th><th>Custom clauses</th><th>Updated</th></tr>${rows}</table></div></div>${foot}${toastHTML()}`,'Submission inbox');
+}
+function v2Render(){
+  const ex=S.mode==='existing',i=S.step;
+  if(i===42||i===43)return ex?landingEx():loginPage(i===42?'client':'admin');
+  if(i===44||i===46)return ex?withStep(0,existingHTML):i===44?v2CreateHTML():v2InboxHTML();
+  if(i===45)return ex?withStep(10,exAgreement):v2SendHTML();
+  if(i>=47&&i<=50)return ex?withStep(7,exAgreement):v2ReviewHTML();
+  if(i===51)return ex?withStep(10,exAgreement):v2SubmitHTML();
+  if(i===52||i===53)return ex?withStep(i===52?24:25,adminHTML):v2AdminHTML();
+  if(i===56&&ex)return withStep(9,exAgreement);
+  if(ex)return existingHTML();
+  return S.screen==='choose'?chooseHTML():S.screen==='details'?detailsHTML():S.screen==='agreement'?agreementHTML():S.screen==='drafts'?draftsHTML():reviewHTML();
+}
+
+/* ---------------- render ---------------- */
+function render(){
+  const app=$('#app'),ae=document.activeElement;
+  const fid=ae&&ae.id&&app.contains(ae)?ae.id:null,ss=fid?ae.selectionStart:null,se=fid?ae.selectionEnd:null;
+  const sc=app.querySelector('.scroll'),top=sc?sc.scrollTop:0,rp=app.querySelector('.rpage'),rtop=rp?rp.scrollTop:0;
+  const realStep=S.step;if(S.final&&S.k!=null)S.step=S.k;
+  app.innerHTML=realStep===39?finalHTML():S.step>=V2?v2Render():S.step>=40?(S.mode==='existing'?existingHTML():chooseHTML()):S.step>=28?tplHTML():S.step>=24?adminHTML():S.mode==='existing'?existingHTML():(S.screen==='choose'?chooseHTML():S.screen==='details'?detailsHTML():S.screen==='agreement'?agreementHTML():S.screen==='drafts'?draftsHTML():reviewHTML());
+  S.step=realStep;
+  if(S.login&&S.mode==='updated'){const sv=S.step;if(S.final&&S.k!=null)S.step=S.k;app.insertAdjacentHTML('beforeend',loginHTML());S.step=sv;}
+  if(S.notice&&S.mode==='updated'){const sv=S.step;if(S.final&&S.k!=null)S.step=S.k;app.insertAdjacentHTML('beforeend',noticeHTML());S.step=sv;}
+  const nsc=app.querySelector('.scroll');if(nsc)nsc.scrollTop=top;
+  const nrp=app.querySelector('.rpage');if(nrp)nrp.scrollTop=S.ccScroll?nrp.scrollHeight:rtop;S.ccScroll=false;
+  if(S.admScroll){const w=app.querySelector('.accw'),sc2=app.querySelector('.scroll');if(w&&sc2)sc2.scrollTop+=w.getBoundingClientRect().top-sc2.getBoundingClientRect().top-8;S.admScroll=false;}
+  const cur=app.querySelector('.rail .rl.cur');if(cur)cur.scrollIntoView({block:'nearest'});
+  if(fid){const e=document.getElementById(fid);if(e){e.focus({preventScroll:true});try{if(ss!=null)e.setSelectionRange(ss,se);}catch(_){}}}
+  $('#m-ex').className=S.mode==='existing'?'on':'';
+  $('#m-up').className=S.mode==='updated'?'on upd':'';
+  const st=STEPS[S.step];
+  $('#captag').className='tag '+(S.mode==='existing'?'ex':'up');
+  $('#captag').textContent=S.mode==='existing'?'Existing':'Updated';
+  $('#captext').textContent=S.mode==='existing'?st.today:st.upd;
+}
+const FEATURES=[
+ {name:'Multi-airport SGHA',from:0,to:14},{name:'Sequential agreement review',from:15,to:19},{name:'Custom clauses',from:20,to:23},{name:'Admin: custom clause approval',from:24,to:27},{name:'Admin: template fields',from:28,to:31},{name:'Final screens: everything together',from:32,to:39},{name:'Resume drafts (also in final screens)',from:40,to:41},
+ {name:'Separate login pages',from:42,to:43,isNew:true},
+ {name:'Admin creates and sends the SGHA',from:44,to:45,isNew:true},
+ {name:'Client reviews: changes highlighted',from:46,to:51,isNew:true},
+ {name:'Admin reviews the client’s changes',from:52,to:53,isNew:true},
+ {name:'SGHA content: no Cargo, no additional services',from:54,to:56,isNew:true}];
+const ORDER=FEATURES.flatMap(f=>Array.from({length:f.to-f.from+1},(_,j)=>f.from+j));
+const stepBy=d=>ORDER[(ORDER.indexOf(S.step)+d+ORDER.length)%ORDER.length];
+let openF={0:true};
+const featOf=i=>FEATURES.findIndex(f=>i>=f.from&&i<=f.to);
+function panel(){
+  const st=STEPS[S.step],fi=featOf(S.step),f=FEATURES[fi];
+  openF[fi]=true;
+  $('#eyebrow').textContent=`${f.name} · Change ${S.step-f.from+1} of ${f.to-f.from+1}`;
+  $('#title').textContent=st.t;$('#lead').textContent=st.lead;
+  $('#today').textContent=st.today;$('#updated').textContent=st.upd;
+  $('#m-ex').parentElement.style.visibility=S.final?'hidden':'';
+  $('#prev').disabled=S.step===ORDER[0];
+  $('#next').textContent=S.step===ORDER[ORDER.length-1]?'Restart tour':'Next';
+  $('#list').innerHTML=FEATURES.map((ft,k)=>{
+    const open=!!openF[k],n=ft.to-ft.from+1;
+    const items=open?STEPS.slice(ft.from,ft.to+1).map((x,j)=>{const i=ft.from+j;return `<button type="button" class="${i===S.step?'on':''}" data-go="${i}"><i>${j+1}</i>${x.t}</button>`}).join(''):'';
+    return `<div class="feat"><button type="button" class="fh${k===fi?' cur':''}" data-feat="${k}" aria-expanded="${open}"><span class="fc">${open?'⌄':'›'}</span><b>${ft.name}</b>${ft.isNew?'<span class="newb">New</span>':''}<em>${n} changes</em></button>${open?`<div class="fl2">${items}</div>`:''}</div>`}).join('');
+}
+function go(i,keep){preset(i);panel();render();if(!keep)document.querySelector('.panel').scrollTop=0;const sc=$('#app .scroll');if(sc)sc.scrollTop=0;if(KS()>=25&&S.step!==39){const w=KS()>=28?(KS()===31?$('#app .fpanel'):null):$('#app .accw');if(w&&sc)sc.scrollTop+=w.getBoundingClientRect().top-sc.getBoundingClientRect().top-8;}fit();}
+
+function fit(){
+  const stage=$('#stage'),W=1120,H=740;
+  const s=Math.min((stage.clientWidth-44)/W,(stage.clientHeight-8)/H,1.25);
+  const sc=Math.max(s,.3);
+  $('#scaler').style.transform=`scale(${sc})`;
+  $('#holder').style.width=W*sc+'px';$('#holder').style.height=H*sc+'px';
+}
+
+/* ---------------- interactions ---------------- */
+function setToast(msg,snap){
+  clearTimeout(toastTimer);S.toast=msg;S.snap=snap||null;
+  toastTimer=setTimeout(()=>{S.toast=null;S.snap=null;render();},6000);
+}
+function applyCopy(srcId,targets,sec){
+  const snap=snapAll(),src=S.data[srcId];
+  targets.forEach(id=>{const t=S.data[id];
+    Object.keys(GROUPS).filter(g=>sec[g]).forEach(g=>GROUPS[g].keys.forEach(k=>{t[k]=Array.isArray(src[k])?[...src[k]]:src[k];}));});
+  setToast(`Copied to ${targets.length} airport${targets.length===1?'':'s'}`,snap);
+}
+const toggle=(arr,v)=>arr.includes(v)?arr.filter(x=>x!==v):[...arr,v];
+
+$('#app').addEventListener('click',e=>{
+  if(S.mode!=='updated')return;
+  const el=e.target.closest('[data-act]');if(!el)return;
+  const act=el.dataset.act,id=el.dataset.id,v=el.dataset.v,m=S.modal,d=S.data[S.active];
+  if(act!=='actoggle'&&act!=='acopt')S.acOpen=false;
+  switch(act){
+    case 'toggle':S.selected=AIRPORTS.map(a=>a.id).filter(x=>x===id?!S.selected.includes(id):S.selected.includes(x));break;
+    case 'all':S.selected=AIRPORTS.map(a=>a.id);break;
+    case 'none':S.selected=[];break;
+    case 'remove':S.selected=S.selected.filter(x=>x!==id);break;
+    case 'next':if(S.selected.length){S.screen='details';S.active=S.selected[0];}break;
+    case 'back':S.screen='choose';S.modal=null;break;
+    case 'tab':S.active=id;break;
+    case 'ft':d.ft=toggle(d.ft,v);break;
+    case 'svc':d.svc=toggle(d.svc,v);break;
+    case 'actoggle':S.acOpen=!S.acOpen;break;
+    case 'acopt':d.ac=toggle(d.ac,v);break;
+    case 'clear':{const sn=snapAll();S.data[S.active]=blank();setToast(`Cleared ${ap(S.active).code}`,sn);}break;
+    case 'copyall':S.modal={mode:'to',src:S.active,targets:S.selected.filter(x=>x!==S.active),sec:{ops:true,co:true,com:true}};break;
+    case 'copysome':S.modal={mode:'to',src:S.active,targets:[],sec:{ops:true,co:true,com:true}};break;
+    case 'copyfrom':{const o=S.selected.filter(x=>x!==S.active);S.modal={mode:'from',src:o.find(x=>touched(S.data[x]))||null,targets:[S.active],sec:{ops:true,co:true,com:true}};}break;
+    case 'mclose':S.modal=null;break;
+    case 'msec':m.sec[el.dataset.k]=!m.sec[el.dataset.k];break;
+    case 'mtarget':m.targets=toggle(m.targets,id);break;
+    case 'mall':{const o=S.selected.filter(x=>x!==S.active);m.targets=m.targets.length===o.length?[]:o;}break;
+    case 'msrc':m.src=id;break;
+    case 'mapply':{
+      const tg=m.mode==='to'?m.targets:[S.active];
+      if(m.mode==='to')applyCopy(S.active,m.targets,m.sec);else applyCopy(m.src,[S.active],m.sec);
+      S.notice={kind:'details',cities:tg.map(x=>ap(x).city)};
+      S.modal=null;}break;
+    case 'nok':S.notice=null;break;
+    case 'lnew':S.login=false;break;
+    case 'lall':S.login=false;S.screen='drafts';break;
+    case 'undo':if(S.snap){const o=JSON.parse(S.snap);S.data=o.d;S.agr=o.a;S.snap=null;S.toast=null;}break;
+    case 'navgo':
+      if(['details','agreement','review'].includes(S.screen))autosave();
+      if(v==='Drafts'){S.screen='drafts';S.modal=null;S.amodal=null;S.summary=false;}
+      else{S.screen='choose';S.selected=[];S.data={ccu:blank(),vns:blank(),bbi:blank(),jjr:blank()};S.agr={};S.draftId=null;S.modal=null;S.amodal=null;S.summary=false;}
+      break;
+    case 'saveexit':autosave();S.screen='drafts';S.modal=null;S.amodal=null;S.summary=false;setToast('Draft saved. Resume it any time from Drafts.');break;
+    case 'resume':{S.login=false;const d=S.drafts.find(x=>x.id===id);S.selected=d.selected.slice();S.data=clone(d.data);S.agr=clone(d.agr);S.screen=d.screen;S.active=d.active;S.draftId=d.id;S.summary=false;S.modal=null;S.amodal=null;}break;
+    case 'delask':S.confirmDel=id;break;
+    case 'delno':S.confirmDel=null;break;
+    case 'delyes':S.drafts=S.drafts.filter(x=>x.id!==S.confirmDel);S.confirmDel=null;setToast('Draft deleted');break;
+    case 'continue':S.selected.forEach(x=>{if(!S.agr[x])S.agr[x]=mkAgr();});S.screen='agreement';S.active=S.selected[0];break;
+    case 'back2details':S.screen='details';break;
+    case 'backagr':S.screen='agreement';S.agr[S.active].part='B';break;
+    case 'atab':S.active=id;S.summary=false;break;
+    case 'part':{const g=S.agr[S.active];if(v==='main'||(v==='A'&&g.mainDone)||(v==='B'&&g.aDone))g.part=v;}break;
+    case 'asub':S.agr[S.active].sub=v;break;
+    case 'aitem':{const g=S.agr[S.active];g.aSel=toggle(g.aSel,v);}break;
+    case 'bitem':{const g=S.agr[S.active];g.bItems=toggle(g.bItems,v);}break;
+    case 'bair':{const g=S.agr[S.active];g.bAir=toggle(g.bAir,v);}break;
+    case 'bpara':S.agr[S.active].bPara=+v;break;
+    case 'gostep':go(+v);return;
+    case 'tplpick':S.tpl.picker=!S.tpl.picker;S.tpl.newOpen=false;break;
+    case 'tplnew':S.tpl.newOpen=true;break;
+    case 'tplback':S.tpl.newOpen=false;break;
+    case 'tplins':{S.tpl.paras[2].push({f:v});S.tpl.picker=false;S.tpl.q='';}break;
+    case 'tplcreate':{const n=S.tpl.nf;if(n.name.trim()){const id='f'+Date.now();S.tpl.fields.push({id,label:n.name.trim(),type:n.type,def:n.def,src:n.def?'Default value':'Company pricing',key:n.name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_')});S.tpl.paras[2].push({f:id});S.tpl.picker=false;S.tpl.newOpen=false;S.tpl.nf={name:'',type:'Percentage',def:''};}}break;
+    case 'tpldel':S.tpl.fields=S.tpl.fields.filter(f=>f.id!==v);break;
+    case 'admopen':S.adm.open=S.adm.open===v?null:v;S.admScroll=true;break;
+    case 'admok':S.adm.dec[v]={d:'approved',no:(ADM_ROWS.flatMap(r=>r.cl).find(c=>c.id===v)||{}).no};break;
+    case 'admedit':S.adm.dec[v]={d:'edit',no:(ADM_ROWS.flatMap(r=>r.cl).find(c=>c.id===v)||{}).no};break;
+    case 'admno':S.adm.dec[v]={d:'declined',reason:''};break;
+    case 'admundo':delete S.adm.dec[v];break;
+    case 'admsave':{const d=S.adm.dec[v];d.d='approved';d.edited=true;}break;
+    case 'admfin':S.adm.done=true;break;
+    case 'ccopen':S.ccForm={key:v,title:'',text:''};S.ccScroll=true;break;
+    case 'cccancel':S.ccForm=null;break;
+    case 'ccadd':{const g=S.agr[S.active],f=S.ccForm;if(f&&f.title.trim()&&f.text.trim()){const [k,p]=f.key.split(':');g.cc=g.cc||[];g.cc.push({id:Date.now(),part:k,pos:+p,title:f.title.trim(),text:f.text.trim(),status:'pending'});S.ccForm=null;}}break;
+    case 'ccedit':{const g=S.agr[S.active],i=g.cc.findIndex(c=>c.id===+v);if(i>=0){const c=g.cc.splice(i,1)[0];S.ccForm={key:c.part+':'+c.pos,title:c.title,text:c.text};}}break;
+    case 'ccdel':{const g=S.agr[S.active];g.cc=g.cc.filter(c=>c.id!==+v);}break;
+    case 'rnext':{const g=S.agr[S.active],k=g.part;g.pos[k]=(g.pos[k]||0)+1;g.max[k]=Math.max(g.max[k]||0,g.pos[k]);}break;
+    case 'rprev':{const g=S.agr[S.active],k=g.part;g.pos[k]=Math.max(0,(g.pos[k]||0)-1);}break;
+    case 'rpos':{const g=S.agr[S.active],k=g.part;if(+v<=Math.max(g.max[k]||0,g.pos[k]||0))g.pos[k]=+v;}break;
+    case 'mnext':{const g=S.agr[S.active];g.mainDone=true;g.part='A';}break;
+    case 'acont':S.summary=true;break;
+    case 'sumclose':S.summary=false;break;
+    case 'sumgo':{const g=S.agr[S.active];g.aDone=true;g.part='B';S.summary=false;}break;
+    case 'bnext':{const g=S.agr[S.active];if(!S.seq&&g.bPara<4)g.bPara++;else if(single()){g.bDone=true;g.submitted=true;setToast(`SGHA submitted for ${ap(S.active).city}`);}else{g.bDone=true;S.screen='review';}}break;
+    case 'acopy':{const o=S.selected.filter(x=>x!==S.active),key=el.dataset.k==='A'?'aDone':'bDone';
+      S.amodal={k:el.dataset.k,mode:el.dataset.m,src:o.find(x=>S.agr[x][key])||null,targets:el.dataset.m==='to'?o.slice():[]};}break;
+    case 'amclose':S.amodal=null;break;
+    case 'amsrc':S.amodal.src=id;break;
+    case 'amtarget':S.amodal.targets=toggle(S.amodal.targets,id);break;
+    case 'amall':{const o=S.selected.filter(x=>x!==S.active);S.amodal.targets=S.amodal.targets.length===o.length?[]:o;}break;
+    case 'amapply':{const m=S.amodal,tg=m.mode==='to'?m.targets.slice():[S.active];if(m.mode==='to')copyAgr(m.k,S.active,m.targets);else copyAgr(m.k,m.src,[S.active]);S.notice={kind:m.k,cities:tg.map(x=>ap(x).city)};S.amodal=null;}break;
+    case 'areset':{const g=S.agr[S.active];if(el.dataset.k==='A'){g.aSel=ALLA.slice();g.from=null;}else{g.bItems=ALLA.slice();g.bAir=[];g.bFrom=null;}}break;
+    case 'submit1':S.agr[id].submitted=true;setToast(`${ap(id).city} SGHA submitted`);break;
+    case 'submitall':{const n=S.selected.filter(x=>ready(S.agr[x])&&!S.agr[x].submitted);n.forEach(x=>S.agr[x].submitted=true);setToast(`${n.length} SGHAs submitted, one per airport`);}break;
+    case 'goto':S.active=id;S.screen='agreement';S.agr[id].part=v;break;
+    case 'v2cl':S.v2.cl=v;break;
+    case 'v2view':S.v2.view=v||null;break;
+    case 'v2tab':S.v2.tab=v;S.v2.view=null;break;
+    case 'v2send':S.v2.sent=true;setToast('Sent to Singapore Airlines. They were emailed and see it in their Submission inbox.');break;
+    case 'v2recall':S.v2.sent=false;setToast('Recalled. You can edit the SGHA again.');break;
+    case 'v2item':S.v2.sel=toggle(S.v2.sel,v);break;
+    case 'v2undo':S.v2.sel=RV_BASE.includes(v)?[...new Set([...S.v2.sel,v])]:S.v2.sel.filter(x=>x!==v);break;
+    case 'v2sub':S.v2.sub=Math.max(0,Math.min(ANNEX_A.length-1,+v));break;
+    case 'v2sum':S.v2.summary=true;break;
+    case 'v2sumclose':S.v2.summary=false;break;
+    case 'v2submit':S.v2.submitted[v]=true;setToast(`${ap(v).city} sent back to IndoThai`);break;
+    case 'v2suball':['ccu','vns','bbi'].forEach(x=>S.v2.submitted[x]=true);setToast('All airports sent back to IndoThai');break;
+    case 'v2open':S.v2.open=S.v2.open===v?null:v;break;
+    case 'v2acc':S.v2.adm='done';setToast('Completed. Singapore Airlines is notified.');break;
+    case 'v2ret':S.v2.adm='returned';setToast('Returned to Singapore Airlines with your note.');break;
+    case 'v2admundo':S.v2.adm=null;break;
+  }
+  if(!['navgo','saveexit','resume','delask','delno','delyes','undo'].includes(act)&&['details','agreement','review'].includes(S.screen))autosave();
+  render();
+});
+$('#app').addEventListener('input',e=>{
+  if(S.mode!=='updated')return;
+  const tp=e.target.dataset&&e.target.dataset.tpl;
+  if(tp){const T=S.tpl,v=e.target.value,id=e.target.dataset.id;
+    if(tp==='q')T.q=v;else if(tp==='nfname')T.nf.name=v;else if(tp==='nftype')T.nf.type=v;else if(tp==='nfdef')T.nf.def=v;
+    else{const f=tplField(id);if(f){f[tp]=v;}}
+    render();return;}
+  const v2f=e.target.dataset&&e.target.dataset.v2;
+  if(v2f){S.v2[v2f]=e.target.value;return;}
+  const am=e.target.dataset&&e.target.dataset.adm;
+  if(am){const d=S.adm.dec[e.target.dataset.id];if(d){d[am]=e.target.value;render();}return;}
+  const cf=e.target.dataset&&e.target.dataset.ccf;
+  if(cf&&S.ccForm){S.ccForm[cf]=e.target.value;render();return;}
+  const f=e.target.dataset&&e.target.dataset.f;
+  if(f){S.data[S.active][f]=e.target.value;autosave();render();}
+});
+
+$('#m-ex').onclick=()=>{S.mode='existing';render();};
+$('#m-up').onclick=()=>{S.mode='updated';render();};
+$('#hlt').onchange=e=>{S.hl=e.target.checked;render();};
+$('#prev').onclick=()=>{if(S.step!==ORDER[0])go(stepBy(-1));};
+$('#next').onclick=()=>go(stepBy(1));
+$('#list').onclick=e=>{const h=e.target.closest('[data-feat]');if(h){const k=+h.dataset.feat;openF[k]=!openF[k];panel();return;}const b=e.target.closest('[data-go]');if(b)go(+b.dataset.go,true);};
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('select,input,textarea'))return;
+  if(e.key==='ArrowRight'&&S.step!==ORDER[ORDER.length-1])go(stepBy(1));
+  if(e.key==='ArrowLeft'&&S.step!==ORDER[0])go(stepBy(-1));
+});
+window.addEventListener('resize',fit);
+if(window.ResizeObserver)new ResizeObserver(fit).observe($('#stage'));
+
+go(ORDER[0]);
+</script>
+</body>
+</html>

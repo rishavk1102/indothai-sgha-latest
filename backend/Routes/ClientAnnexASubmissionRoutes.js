@@ -650,7 +650,15 @@ router.get("/annex-a-submissions-list", async (req, res) => {
     } = req.query;
     const airportId = parsePositiveInt(airport_id);
 
-    const baseFilters = [];
+    // Admin-sent SGHAs live in the round-trip inboxes until IndoThai completes them.
+    const baseFilters = [
+      {
+        [Op.or]: [
+          { workflow_status: null },
+          { workflow_status: "Completed" },
+        ],
+      },
+    ];
     if (year) {
       const yearInt = parseInt(year, 10);
       if (!isNaN(yearInt) && yearInt >= 2000 && yearInt <= 2100) {
@@ -940,6 +948,28 @@ router.put("/annex-a-submissions/:submission_id/status", async (req, res) => {
         message: "Submission not found",
         error: "Not found",
       });
+    }
+
+    // Gate Complete while any custom clause is still pending admin decision
+    if (status === "Completed") {
+      try {
+        const SubmissionCustomClause = require("../NewModels/SubmissionCustomClause");
+        const pendingCount = await SubmissionCustomClause.count({
+          where: {
+            submission_id: submissionIdInt,
+            status: "pending",
+          },
+        });
+        if (pendingCount > 0) {
+          return res.status(400).json({
+            message: `Cannot complete: ${pendingCount} custom clause(s) still pending review`,
+            error: "Pending custom clauses",
+            pending_custom_clauses: pendingCount,
+          });
+        }
+      } catch (gateErr) {
+        console.warn("custom clause complete gate skipped:", gateErr.message);
+      }
     }
 
     // Build update object

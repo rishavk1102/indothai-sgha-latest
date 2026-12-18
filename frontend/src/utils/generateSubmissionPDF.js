@@ -2071,6 +2071,43 @@ export const generateSubmissionPDF = async (
       });
     }
 
+    // Approved custom clauses (client proposals decided by admin)
+    try {
+      const clauseOpts = options?.customClauses;
+      let clauses = Array.isArray(clauseOpts) ? clauseOpts : null;
+      if (!clauses && submission?.submission_id) {
+        const clauseRes = await api.get(
+          `/api/client/annex-a-submissions/${submission.submission_id}/custom-clauses`,
+        );
+        clauses = clauseRes.data?.data || [];
+      }
+      const approved = (clauses || []).filter(
+        (c) => String(c.status || "").toLowerCase() === "approved",
+      );
+      if (approved.length) {
+        yPos = drawSectionHeading(doc, yPos, "Custom clauses (approved)");
+        approved.forEach((c) => {
+          const num = c.final_number || c.client_temp_code || "";
+          const title = c.title || "";
+          const body = c.admin_body || c.body || "";
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(10);
+          yPos = addText(
+            `${num} ${title}`.trim(),
+            margin,
+            yPos,
+            { fontSize: 10 },
+          );
+          doc.setFont("helvetica", "normal");
+          doc.setFontSize(9);
+          yPos = addText(String(body), margin, yPos, { fontSize: 9 });
+          yPos += 4;
+        });
+      }
+    } catch (clausePdfErr) {
+      console.warn("custom clauses PDF section skipped:", clausePdfErr);
+    }
+
     // One signature section at the end. Template text is reused when a
     // document already contains it; otherwise the standard closing block is added.
     const signatureLines = signatureRuns.length

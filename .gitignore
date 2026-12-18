@@ -1,0 +1,4 @@
+.env.local
+# Local production DB dumps / local mysqld datadir — do not commit
+backups/
+backend/.local-mysql/

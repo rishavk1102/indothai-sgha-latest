@@ -34,7 +34,9 @@ function App() {
             element={<AuthGuard element={ClientSignup} />}
           />
           <Route path="/Client_login" element={<AuthGuard element={ClientLogin} />} />
+          <Route path="/client/login" element={<AuthGuard element={ClientLogin} />} />
           <Route path="/login" element={<AuthGuard element={Login} />} />
+          <Route path="/admin/login" element={<AuthGuard element={Login} />} />
           <Route path="/signup" element={<AuthGuard element={Signup} />} />
           <Route path="/passreset" element={<AuthGuard element={ForgotPassword} />} />
           <Route path="/resetpassword/:token" element={<AuthGuard element={ResetPassword} />} />

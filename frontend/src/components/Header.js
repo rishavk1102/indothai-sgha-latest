@@ -22,8 +22,10 @@ const Header = () => {
     ];
 
     const handleLogout = async () => {
+        const dest = role === "Client" ? "/client/login" : "/admin/login";
+        localStorage.setItem("sgha_login_path", dest);
         await logout();
-        navigate('/', { replace: true });
+        navigate(dest, { replace: true });
     };
 
     return (

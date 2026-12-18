@@ -6,6 +6,13 @@ import { InputText } from 'primereact/inputtext';
 import { Toolbar } from 'primereact/toolbar';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import api from '../api/axios';
+import {
+  createTemplateField,
+  deleteTemplateField,
+  listTemplateFields,
+  slugifyFieldLabel,
+  updateTemplateField,
+} from '../api/templateFields';
 import { plainTextToAgreementHtml, stringLooksLikeHtml } from '../utils/agreementDocFormat';
 import {
   DEFAULT_CHECKBOX_SERVICE_FLAGS,
@@ -52,12 +59,52 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
   });
   const variableSuggestionsListRef = useRef([]);
 
+  // Plain-language template field registry
+  const [fieldRegistry, setFieldRegistry] = useState([]);
+  const [showInsertFieldDialog, setShowInsertFieldDialog] = useState(false);
+  const [showCreateFieldDialog, setShowCreateFieldDialog] = useState(false);
+  const [insertFieldFilter, setInsertFieldFilter] = useState("");
+  const [newFieldLabel, setNewFieldLabel] = useState("");
+  const [newFieldType, setNewFieldType] = useState("text");
+  const [newFieldDefault, setNewFieldDefault] = useState("");
+  const [fieldBusy, setFieldBusy] = useState(false);
+  const fieldRegistryRef = useRef([]);
+
   // Reserved variables with their default values
   const RESERVED_VARIABLES = {
     aircraft_options: "This variable will show a table with all the options available in Aircraft Options",
     additional_charges: "This variable will show a table with all additional charges",
     annex_a_selection: "This variable will show all the selections in Annexure A"
   };
+
+  const reservedLabels = {
+    aircraft_options: "Aircraft options",
+    additional_charges: "Additional charges",
+    annex_a_selection: "Annex A selection",
+  };
+
+  const labelForSlug = useCallback((slug) => {
+    const key = String(slug || "").trim();
+    if (!key) return "";
+    if (reservedLabels[key]) return reservedLabels[key];
+    const hit = (fieldRegistryRef.current || []).find((f) => f.slug === key);
+    if (hit?.label) return hit.label;
+    return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }, []);
+
+  const refreshFieldRegistry = useCallback(async () => {
+    try {
+      const rows = await listTemplateFields();
+      setFieldRegistry(rows);
+      fieldRegistryRef.current = rows;
+    } catch (err) {
+      console.warn("template fields load failed:", err);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshFieldRegistry();
+  }, [refreshFieldRegistry]);
 
   // Reserved variables that render as tables when showVariablePreview is true
   const RESERVED_TABLE_VARIABLES = ['annex_a_selection', 'aircraft_options', 'additional_charges'];
@@ -313,12 +360,15 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
     return range.toString();
   }, []);
 
-  // Build full variable list (reserved first, then others)
+  // Build full variable list (reserved first, then registry, then detected)
   const getVariableOptions = useCallback(() => {
     const reserved = Object.keys(RESERVED_VARIABLES);
-    const others = (detectedVariables || []).filter(v => !RESERVED_VARIABLES[v]);
-    return [...reserved, ...others].filter((v, i, a) => a.indexOf(v) === i);
-  }, [detectedVariables]);
+    const fromRegistry = (fieldRegistry || []).map((f) => f.slug).filter(Boolean);
+    const others = (detectedVariables || []).filter((v) => !RESERVED_VARIABLES[v]);
+    return [...reserved, ...fromRegistry, ...others].filter(
+      (v, i, a) => a.indexOf(v) === i,
+    );
+  }, [detectedVariables, fieldRegistry]);
 
   // Refs to break the circular initialization dependency between insertVariableSuggestion and processVariables/handleContentChange
   const processVariablesRef = useRef(null);
@@ -334,11 +384,40 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
     if (!editorRef.current) return '';
     const clone = editorRef.current.cloneNode(true);
     normalizeSiblingLists(clone);
-    clone.querySelectorAll('.variable-table-block').forEach(el => {
+    clone.querySelectorAll('.variable-text').forEach((el) => {
       const varName = el.getAttribute('data-variable-name');
       if (varName) el.replaceWith(document.createTextNode(`{{${varName}}}`));
     });
     return clone.innerHTML;
+  }, []);
+
+  /** Insert {{slug}} at caret even when user did not type {{ */
+  const insertFieldAtCaret = useCallback((varName) => {
+    if (!editorRef.current || !varName) return;
+    editorRef.current.focus();
+    const insertText = `{{${varName}}}`;
+    try {
+      const ok = document.execCommand("insertText", false, insertText);
+      if (!ok) {
+        const sel = window.getSelection();
+        if (sel.rangeCount) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          range.insertNode(document.createTextNode(insertText));
+          range.collapse(false);
+        } else {
+          editorRef.current.appendChild(document.createTextNode(insertText));
+        }
+      }
+    } catch (err) {
+      console.warn("insertFieldAtCaret failed:", err);
+    }
+    setTimeout(() => {
+      if (processVariablesRef.current) processVariablesRef.current();
+      if (typeof handleContentChangeRef.current === "function") {
+        handleContentChangeRef.current();
+      }
+    }, 0);
   }, []);
 
   // Insert selected variable and close {{ }} then hide suggestions
@@ -350,7 +429,9 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
     const textBefore = getTextBeforeCaret();
     const match = textBefore.match(/\{\{[^}]*$/);
     if (!match) {
-      setVariableSuggestions(prev => ({ ...prev, show: false }));
+      // Toolbar / dialog insert path
+      insertFieldAtCaret(varName);
+      setVariableSuggestions((prev) => ({ ...prev, show: false }));
       return;
     }
     const toReplace = match[0];
@@ -409,7 +490,7 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
     } catch (err) {
       setVariableSuggestions(prev => ({ ...prev, show: false }));
     }
-  }, [getTextBeforeCaret]);
+  }, [getTextBeforeCaret, insertFieldAtCaret]);
 
   // Helper function to calculate nesting level (1 = top level, 2 = first nested, etc.)
   const getNestingLevel = useCallback((listElement) => {
@@ -620,9 +701,11 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
           fragment.appendChild(tableDiv);
         } else {
           const varSpan = document.createElement('span');
-          varSpan.className = 'variable-text';
+          varSpan.className = 'variable-text variable-chip';
           varSpan.setAttribute('data-variable-name', varName);
-          varSpan.textContent = match[0];
+          varSpan.setAttribute('contenteditable', 'false');
+          varSpan.title = `{{${varName}}}`;
+          varSpan.textContent = labelForSlug(varName);
           fragment.appendChild(varSpan);
         }
         lastIndex = matchEnd;
@@ -785,17 +868,24 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
       }
     });
 
-    // Clean up: remove variable spans that no longer contain variables (skip inline table blocks)
+    // Clean up: remove orphan variable spans without a slug (chip labels are OK)
     const existingVariableSpans = editor.querySelectorAll('.variable-text');
     existingVariableSpans.forEach(span => {
       if (span.classList.contains('variable-table-block')) return;
+      const slug = span.getAttribute('data-variable-name');
+      if (slug) {
+        const expected = labelForSlug(slug);
+        if (span.textContent !== expected) span.textContent = expected;
+        span.classList.add('variable-chip');
+        span.setAttribute('contenteditable', 'false');
+        span.title = `{{${slug}}}`;
+        return;
+      }
       const text = span.textContent;
-      if (!/\{\{([^}]+)\}\}/.test(text)) {
-        const parent = span.parentNode;
-        if (parent) {
-          parent.replaceChild(document.createTextNode(text), span);
-          parent.normalize();
-        }
+      const parent = span.parentNode;
+      if (parent) {
+        parent.replaceChild(document.createTextNode(text || ''), span);
+        parent.normalize();
       }
     });
     
@@ -815,7 +905,7 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
     console.log('[CustomEditor processVariables] END - editor innerHTML length:', editor.innerHTML.length, 'childNodes:', editor.childNodes.length);
     console.log('[CustomEditor processVariables] END - Full innerHTML (first 500 chars):', editor.innerHTML.substring(0, 500));
     console.log('[CustomEditor processVariables] END - Full innerHTML (last 500 chars):', editor.innerHTML.substring(Math.max(0, editor.innerHTML.length - 500)));
-  }, [getReservedTableBlockHTML]);
+  }, [getReservedTableBlockHTML, labelForSlug]);
   processVariablesRef.current = processVariables;
   
   // Function to detect all variables in the editor
@@ -1950,6 +2040,36 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
         tooltipOptions={{ position: 'bottom' }}
         style={{ minWidth: '100px', height: '32px', fontSize: '12px' }}
       />
+      <Divider layout="vertical" style={{ height: '24px', margin: '0 8px' }} />
+      <Button
+        label="Insert field"
+        size="small"
+        severity="secondary"
+        text
+        onClick={() => {
+          setInsertFieldFilter("");
+          setShowInsertFieldDialog(true);
+          refreshFieldRegistry();
+        }}
+        tooltip="Insert a plain-language field chip"
+        tooltipOptions={{ position: 'bottom' }}
+        style={{ minWidth: '90px', height: '32px', fontSize: '12px' }}
+      />
+      <Button
+        label="Create field"
+        size="small"
+        severity="help"
+        text
+        onClick={() => {
+          setNewFieldLabel("");
+          setNewFieldType("text");
+          setNewFieldDefault("");
+          setShowCreateFieldDialog(true);
+        }}
+        tooltip="Create a new template field"
+        tooltipOptions={{ position: 'bottom' }}
+        style={{ minWidth: '90px', height: '32px', fontSize: '12px' }}
+      />
     </React.Fragment>
   );
 
@@ -2038,13 +2158,14 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
                 color: '#495057',
               }}
             >
-              {`{{${varName}}}`}
+              <div style={{ fontWeight: 600 }}>{labelForSlug(varName)}</div>
+              <div style={{ fontSize: 11, color: '#6c757d' }}>{`{{${varName}}}`}</div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Regular Variables Section */}
+      {/* Fields in this section */}
       {detectedVariables.filter(varName => !(varName in RESERVED_VARIABLES)).length > 0 && (
         <div style={{
           margin: '8px',
@@ -2060,10 +2181,12 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
             fontWeight: '600',
             color: '#495057'
           }}>
-            Variables
+            Fields in this section
           </h3>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-            {detectedVariables.filter(varName => !(varName in RESERVED_VARIABLES)).map((varName) => (
+            {detectedVariables.filter(varName => !(varName in RESERVED_VARIABLES)).map((varName) => {
+              const reg = fieldRegistry.find((f) => f.slug === varName);
+              return (
               <div
                 key={varName}
                 style={{
@@ -2073,7 +2196,8 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
                   padding: '8px',
                   backgroundColor: 'white',
                   borderRadius: '4px',
-                  border: '1px solid #dee2e6'
+                  border: '1px solid #dee2e6',
+                  flexWrap: 'wrap',
                 }}
               >
                 <label
@@ -2083,8 +2207,14 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
                     color: '#495057',
                     fontSize: '14px'
                   }}
+                  title={`{{${varName}}}`}
                 >
-                  {varName}
+                  {labelForSlug(varName)}
+                  <span style={{ display: 'block', fontSize: 11, color: '#6c757d', fontWeight: 400 }}>
+                    {`{{${varName}}}`}
+                    {reg?.value_type ? ` · ${reg.value_type}` : ""}
+                    {reg?.usage_count != null ? ` · used ${reg.usage_count}×` : ""}
+                  </span>
                 </label>
                 <InputText
                   value={variableDefaults[varName] || ''}
@@ -2101,14 +2231,175 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
                   placeholder="Enter default value"
                   style={{
                     flex: 1,
+                    minWidth: 140,
                     fontSize: '14px'
                   }}
                 />
+                {reg && !reg.is_reserved && (
+                  <>
+                    <Button
+                      label="Rename"
+                      size="small"
+                      text
+                      onClick={async () => {
+                        const nextLabel = window.prompt(
+                          "Display name for this field",
+                          reg.label || labelForSlug(varName),
+                        );
+                        if (!nextLabel || !nextLabel.trim()) return;
+                        try {
+                          setFieldBusy(true);
+                          await updateTemplateField(reg.field_id, {
+                            label: nextLabel.trim(),
+                          });
+                          await refreshFieldRegistry();
+                          if (processVariablesRef.current) processVariablesRef.current();
+                        } catch (err) {
+                          window.alert(err?.response?.data?.message || "Rename failed");
+                        } finally {
+                          setFieldBusy(false);
+                        }
+                      }}
+                      disabled={fieldBusy}
+                    />
+                    <Button
+                      label="Delete"
+                      size="small"
+                      text
+                      severity="danger"
+                      onClick={async () => {
+                        if (!window.confirm(`Delete field “${labelForSlug(varName)}”?`)) return;
+                        try {
+                          setFieldBusy(true);
+                          await deleteTemplateField(reg.field_id);
+                          await refreshFieldRegistry();
+                        } catch (err) {
+                          window.alert(
+                            err?.response?.data?.message ||
+                              "Delete blocked (field may still be in use)",
+                          );
+                        } finally {
+                          setFieldBusy(false);
+                        }
+                      }}
+                      disabled={fieldBusy}
+                    />
+                  </>
+                )}
               </div>
-            ))}
+            )})}
           </div>
         </div>
       )}
+
+      <Dialog
+        header="Insert field"
+        visible={showInsertFieldDialog}
+        style={{ width: "min(420px, 95vw)" }}
+        onHide={() => setShowInsertFieldDialog(false)}
+      >
+        <InputText
+          className="w-100 mb-3"
+          value={insertFieldFilter}
+          onChange={(e) => setInsertFieldFilter(e.target.value)}
+          placeholder="Search fields…"
+        />
+        <div style={{ maxHeight: 320, overflowY: "auto" }}>
+          {getVariableOptions()
+            .filter((slug) => {
+              const q = insertFieldFilter.trim().toLowerCase();
+              if (!q) return true;
+              return (
+                slug.toLowerCase().includes(q) ||
+                labelForSlug(slug).toLowerCase().includes(q)
+              );
+            })
+            .map((slug) => (
+              <button
+                key={slug}
+                type="button"
+                className="w-100 text-start border-0 border-bottom bg-white px-2 py-2"
+                onClick={() => {
+                  insertFieldAtCaret(slug);
+                  setShowInsertFieldDialog(false);
+                }}
+              >
+                <div className="fw-semibold">{labelForSlug(slug)}</div>
+                <div className="small text-muted">{`{{${slug}}}`}</div>
+              </button>
+            ))}
+        </div>
+      </Dialog>
+
+      <Dialog
+        header="Create a new field"
+        visible={showCreateFieldDialog}
+        style={{ width: "min(420px, 95vw)" }}
+        onHide={() => setShowCreateFieldDialog(false)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button
+              label="Cancel"
+              className="p-button-text"
+              onClick={() => setShowCreateFieldDialog(false)}
+            />
+            <Button
+              label="Create & insert"
+              severity="warning"
+              loading={fieldBusy}
+              disabled={!newFieldLabel.trim()}
+              onClick={async () => {
+                try {
+                  setFieldBusy(true);
+                  const created = await createTemplateField({
+                    label: newFieldLabel.trim(),
+                    value_type: newFieldType,
+                    default_value: newFieldDefault || null,
+                    slug: slugifyFieldLabel(newFieldLabel),
+                  });
+                  await refreshFieldRegistry();
+                  if (created?.slug) insertFieldAtCaret(created.slug);
+                  setShowCreateFieldDialog(false);
+                } catch (err) {
+                  window.alert(err?.response?.data?.message || "Create failed");
+                } finally {
+                  setFieldBusy(false);
+                }
+              }}
+            />
+          </div>
+        }
+      >
+        <label className="form-label">Display name</label>
+        <InputText
+          className="w-100 mb-2"
+          value={newFieldLabel}
+          onChange={(e) => setNewFieldLabel(e.target.value)}
+          placeholder="e.g. Surcharge percent"
+        />
+        <div className="small text-muted mb-3">
+          System slug:{" "}
+          <code>{slugifyFieldLabel(newFieldLabel) || "—"}</code>
+        </div>
+        <label className="form-label">Type</label>
+        <select
+          className="form-select mb-3"
+          value={newFieldType}
+          onChange={(e) => setNewFieldType(e.target.value)}
+        >
+          <option value="text">Text</option>
+          <option value="number">Number</option>
+          <option value="amount">Amount</option>
+          <option value="percentage">Percentage</option>
+          <option value="date">Date</option>
+        </select>
+        <label className="form-label">Default value (optional)</label>
+        <InputText
+          className="w-100"
+          value={newFieldDefault}
+          onChange={(e) => setNewFieldDefault(e.target.value)}
+        />
+      </Dialog>
 
       {/* Checkbox Configuration Dialog */}
       <Dialog
@@ -2472,6 +2763,22 @@ const CustomEditor = ({ value, onTextChange, style, placeholder, showVariablePre
         .custom-editor .variable-text {
           background-color: transparent;
           font-weight: 500;
+        }
+        .custom-editor .variable-text.variable-chip {
+          display: inline-flex;
+          align-items: center;
+          background: #eef6ff;
+          border: 1px solid #b6d4fe;
+          color: #084298;
+          border-radius: 999px;
+          padding: 1px 8px;
+          margin: 0 2px;
+          font-size: 12px;
+          font-weight: 600;
+          white-space: nowrap;
+          vertical-align: baseline;
+          cursor: default;
+          user-select: none;
         }
         
         /* Reset styles for all elements except variable-text */

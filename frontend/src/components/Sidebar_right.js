@@ -6,6 +6,7 @@ import { LiaTimesSolid } from 'react-icons/lia';
 import DynamicIcon from './DynamicIcon'; // Make sure this resolves icon_url strings
 import { CLIENT_ROUTES } from '../utils/clientWorkspace';
 import { EMPLOYEE_ROUTES } from '../utils/employeeWorkspace';
+import { WORKFLOW_ROUTES } from '../utils/sghaWorkflow';
 
 const SidebarRight = ({ pages = [] }) => {
   const location = useLocation();
@@ -16,7 +17,7 @@ const SidebarRight = ({ pages = [] }) => {
   const isPageActive = (page) => {
     if (location.pathname === page.path) return true;
     if (
-      page.path === CLIENT_ROUTES.newSgha &&
+      page.path === WORKFLOW_ROUTES.clientInbox &&
       location.pathname === CLIENT_ROUTES.agreement
     ) {
       return true;

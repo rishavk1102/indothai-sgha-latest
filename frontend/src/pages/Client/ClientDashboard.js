@@ -1,27 +1,14 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Row, Col, Card } from "react-bootstrap";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { Button } from "primereact/button";
-import { Dialog } from "primereact/dialog";
 import { Carousel } from "primereact/carousel";
 import Marquee from "react-fast-marquee";
 import api from "../../api/axios";
-import { getSghaDraft, listSghaDrafts } from "../../api/sghaDrafts";
 import { useAuth } from "../../context/AuthContext";
 import ClientCatalogSections from "../../components/ClientCatalogSections";
-import {
-  CLIENT_ROUTES,
-  SHOW_DRAFT_RESUME_KEY,
-  applyServerDraftToSession,
-  getDraftContinuePath,
-  getSelectedAirportLabel,
-  hasClientDraft,
-  isClientWizardComplete,
-  loadClientDraft,
-  clearClientDraft,
-  formatDraftAirportSummary,
-  formatDraftRelativeTime,
-} from "../../utils/clientWorkspace";
+import { CLIENT_ROUTES } from "../../utils/clientWorkspace";
+import { CLIENT_REVIEWABLE, WORKFLOW_ROUTES, workflowApi } from "../../utils/sghaWorkflow";
 
 const MARKETING_AIRPORTS = [
   {
@@ -73,55 +60,27 @@ const MARKETING_AIRPORTS = [
 
 const ClientDashboard = () => {
   const navigate = useNavigate();
-  const location = useLocation();
   const { userId } = useAuth();
-  const [draft, setDraft] = useState(null);
-  const [serverDrafts, setServerDrafts] = useState([]);
-  const [showResumePopup, setShowResumePopup] = useState(false);
+  const [toReview, setToReview] = useState(null);
   const [submissionTotal, setSubmissionTotal] = useState(null);
   const [chunkedItems, setChunkedItems] = useState([]);
-  const pendingResumeRef = useRef(false);
-
-  useEffect(() => {
-    setDraft(loadClientDraft());
-  }, []);
-
-  useEffect(() => {
-    if (location.state?.showDraftResume) {
-      pendingResumeRef.current = true;
-    }
-    try {
-      if (sessionStorage.getItem(SHOW_DRAFT_RESUME_KEY) === "1") {
-        pendingResumeRef.current = true;
-        sessionStorage.removeItem(SHOW_DRAFT_RESUME_KEY);
-      }
-    } catch (e) {
-      // ignore
-    }
-  }, [location.state?.showDraftResume]);
 
   useEffect(() => {
     let cancelled = false;
-    const loadServerDrafts = async () => {
-      try {
-        const { data } = await listSghaDrafts();
-        if (!cancelled) setServerDrafts(Array.isArray(data) ? data : []);
-      } catch (e) {
-        if (!cancelled) setServerDrafts([]);
-      }
-    };
-    loadServerDrafts();
+    workflowApi
+      .list()
+      .then((rows) => {
+        if (!cancelled) {
+          setToReview(rows.filter((r) => CLIENT_REVIEWABLE.includes(r.workflow_status)).length);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setToReview(null);
+      });
     return () => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (pendingResumeRef.current && serverDrafts.length > 0) {
-      pendingResumeRef.current = false;
-      setShowResumePopup(true);
-    }
-  }, [serverDrafts]);
 
   useEffect(() => {
     if (!userId) return;
@@ -171,46 +130,6 @@ const ClientDashboard = () => {
     return () => window.removeEventListener("resize", handleResize);
   }, []);
 
-  const draftExists = hasClientDraft(draft) || serverDrafts.length > 0;
-  const draftComplete = isClientWizardComplete(draft);
-  const latestServer = serverDrafts[0] || null;
-  const draftAirport = draftExists
-    ? getSelectedAirportLabel(draft?.selectedCities) ||
-      formatDraftAirportSummary(latestServer?.payload || latestServer || {})
-    : "";
-
-  const startNewSgha = () => {
-    clearClientDraft({ clearAnnexA: true });
-    navigate(CLIENT_ROUTES.newSgha, { state: { startFresh: true } });
-  };
-
-  const resumeServerDraft = async (row) => {
-    try {
-      const full = (await getSghaDraft(row.draft_id)) || row;
-      const session = applyServerDraftToSession(full);
-      setShowResumePopup(false);
-      navigate(getDraftContinuePath(session || full.payload || {}), {
-        state: {
-          resumeServerDraftId: full.draft_id,
-          selectedCities: full.payload?.selectedCities,
-          formData: full.payload?.formData,
-          templateYear: full.payload?.templateYear,
-          templateName: full.payload?.templateName,
-        },
-      });
-    } catch (e) {
-      navigate(CLIENT_ROUTES.drafts);
-    }
-  };
-
-  const continueDraft = async () => {
-    if (latestServer) {
-      await resumeServerDraft(latestServer);
-      return;
-    }
-    navigate(getDraftContinuePath(draft));
-  };
-
   const itemTemplate = (group) => (
     <Row className="mx-0">
       {group.map((airport, index) => (
@@ -244,85 +163,37 @@ const ClientDashboard = () => {
       <div className="client-hub-hero">
         <h2>Client Workspace</h2>
         <p>
-          Start a new agreement, pick up an unfinished draft, or check the status,
-          comments, and PDF of what you have already submitted.
+          Review the SGHAs IndoThai prepares for you, send back your changes, and
+          check the status, comments, and PDF of what you have submitted.
         </p>
       </div>
 
       <Row className="mx-0 g-3">
-        <Col md={12} lg={4} className="mb-3">
+        <Col md={12} lg={6} className="mb-3">
           <Card className="client-hub-card">
             <Card.Body>
               <span className="client-hub-icon">
-                <i className="pi pi-plus" />
+                <i className="pi pi-envelope" />
               </span>
-              <h5>Start a new SGHA</h5>
-              <p>Choose an airport and company details, then complete Main Agreement, Annex A, and Annex B.</p>
+              <h5>Submission inbox</h5>
+              <p>
+                {toReview
+                  ? `${toReview} SGHA${toReview > 1 ? "s" : ""} from IndoThai waiting for your review.`
+                  : "Nothing waiting for your review right now."}
+              </p>
               <Button
-                label="New SGHA"
+                label="Open inbox"
                 icon="pi pi-arrow-right"
                 iconPos="right"
                 className="py-2"
                 severity="warning"
-                onClick={startNewSgha}
+                onClick={() => navigate(WORKFLOW_ROUTES.clientInbox)}
               />
             </Card.Body>
           </Card>
         </Col>
 
-        <Col md={12} lg={4} className="mb-3">
-          <Card className="client-hub-card">
-            <Card.Body>
-              <span className="client-hub-icon">
-                <i className="pi pi-replay" />
-              </span>
-              <h5>Continue unfinished work</h5>
-              {draftExists ? (
-                <>
-                  <p>
-                    You have {serverDrafts.length > 1 ? `${serverDrafts.length} drafts` : "a draft"}
-                    {draftAirport ? ` for ${draftAirport}` : ""}.
-                    {draftComplete
-                      ? " You can pick up in the agreement."
-                      : " You can pick up in the New SGHA wizard."}
-                  </p>
-                  <div className="d-flex flex-wrap gap-2">
-                    <Button
-                      label="Continue draft"
-                      icon="pi pi-arrow-right"
-                      iconPos="right"
-                      className="py-2"
-                      severity="warning"
-                      onClick={continueDraft}
-                    />
-                    <Button
-                      label="View all drafts"
-                      className="py-2"
-                      outlined
-                      severity="secondary"
-                      onClick={() => navigate(CLIENT_ROUTES.drafts)}
-                    />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <p>No unfinished draft is saved yet. Start a new SGHA when you are ready.</p>
-                  <Button
-                    label="Go to New SGHA"
-                    icon="pi pi-arrow-right"
-                    iconPos="right"
-                    className="py-2"
-                    severity="secondary"
-                    outlined
-                    onClick={() => navigate(CLIENT_ROUTES.newSgha)}
-                  />
-                </>
-              )}
-            </Card.Body>
-          </Card>
-        </Col>
-
-        <Col md={12} lg={4} className="mb-3">
+        <Col md={12} lg={6} className="mb-3">
           <Card className="client-hub-card">
             <Card.Body>
               <span className="client-hub-icon">
@@ -330,7 +201,9 @@ const ClientDashboard = () => {
               </span>
               <h5>My submissions</h5>
               <p>
-                Check status, comments, and PDFs.
+                {submissionTotal
+                  ? `${submissionTotal} submitted. Check status, comments, and PDFs.`
+                  : "Check status, comments, and PDFs."}
               </p>
               <Button
                 label="View submissions"
@@ -357,53 +230,6 @@ const ClientDashboard = () => {
       </div>
 
       <ClientCatalogSections />
-
-      <Dialog
-        header="Resume unfinished SGHA?"
-        visible={showResumePopup}
-        style={{ width: "min(520px, 95vw)" }}
-        onHide={() => setShowResumePopup(false)}
-        footer={
-          <div className="d-flex flex-wrap justify-content-end gap-2">
-            <Button
-              label="Not now"
-              outlined
-              severity="secondary"
-              onClick={() => setShowResumePopup(false)}
-            />
-            <Button
-              label="View all drafts"
-              outlined
-              onClick={() => {
-                setShowResumePopup(false);
-                navigate(CLIENT_ROUTES.drafts);
-              }}
-            />
-            <Button
-              label="Continue"
-              severity="warning"
-              icon="pi pi-arrow-right"
-              iconPos="right"
-              onClick={continueDraft}
-            />
-          </div>
-        }
-      >
-        {latestServer ? (
-          <p className="mb-0">
-            You have a draft for{" "}
-            <strong>
-              {formatDraftAirportSummary(latestServer.payload || latestServer)}
-            </strong>
-            {latestServer.updated_at
-              ? ` (saved ${formatDraftRelativeTime(latestServer.updated_at)})`
-              : ""}
-            . Continue where you left off, or open Drafts to choose another.
-          </p>
-        ) : (
-          <p className="mb-0">You have unfinished SGHA work saved as a draft.</p>
-        )}
-      </Dialog>
 
       <div className="client-hub-secondary">
         <h6 className="mb-3">Airports we serve</h6>

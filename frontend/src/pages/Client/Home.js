@@ -1168,18 +1168,6 @@ const Home = () => {
                                   COMP
                                 </label>
                               </div>
-                              <div className="flex align-items-center">
-                                <Checkbox
-                                  inputId={`cargo-${airport.airport_id}`}
-                                  checked={data.isCargoChecked || false}
-                                  onChange={(e) =>
-                                    handleCargoChange(airport.airport_id, e.checked)
-                                  }
-                                />
-                                <label htmlFor={`cargo-${airport.airport_id}`} className="ms-2">
-                                  Cargo
-                                </label>
-                              </div>
                             </div>
                           </Col>
                         )}
@@ -1198,7 +1186,7 @@ const Home = () => {
                         {!unlocked && (
                           <Col md={12} className="mt-3">
                             <p className="text-muted small mb-0">
-                              Select a flight type and at least one service (Ramp, COMP, or Cargo) to unlock company details, rate, template, and aircraft options.
+                              Select a flight type and a service (Ramp or COMP) to unlock company details, rate, template, and aircraft options.
                             </p>
                           </Col>
                         )}
@@ -1482,18 +1470,6 @@ const Home = () => {
                                   COMP
                                 </label>
                               </div>
-                              <div className="flex align-items-center">
-                                <Checkbox
-                                  inputId={`cargo-${airport.airport_id}`}
-                                  checked={data.isCargoChecked || false}
-                                  onChange={(e) =>
-                                    handleCargoChange(airport.airport_id, e.checked)
-                                  }
-                                />
-                                <label htmlFor={`cargo-${airport.airport_id}`} className="ms-2">
-                                  Cargo
-                                </label>
-                              </div>
                             </div>
                           </Col>
                         )}
@@ -1522,7 +1498,7 @@ const Home = () => {
                         {!unlocked && (
                           <Col md={12} className="mt-3">
                             <p className="text-muted small mb-0">
-                              Select a flight type and at least one service (Ramp, COMP, or Cargo) to unlock company details, rate, template, and aircraft options.
+                              Select a flight type and a service (Ramp or COMP) to unlock company details, rate, template, and aircraft options.
                             </p>
                           </Col>
                         )}

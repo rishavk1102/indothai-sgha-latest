@@ -788,18 +788,6 @@ const Sgha_annexB = ({
         );
         return;
       }
-      // Require at least one additional charge selected only when template has that section AND table has data
-      if (
-        templateHasAdditionalChargesSection &&
-        additionalCharges.length > 0 &&
-        selectedAdditionalChargeIds.length === 0
-      ) {
-        showMessage(
-          "warn",
-          "Please select at least one additional service/charge to proceed.",
-        );
-        return;
-      }
 
       setIsSubmitting(true);
 
@@ -2603,19 +2591,6 @@ const Sgha_annexB = ({
               <b>Ramp</b>
             </label>
           </div>
-
-          <div className="d-flex align-items-center">
-            <Checkbox
-              inputId="ingredient3"
-              name="servic"
-              value="Cargo"
-              checked={annexAStates?.serviceTypes?.cargo || false}
-              disabled
-            />
-            <label htmlFor="ingredient3" className="ms-2">
-              <b>Cargo</b>
-            </label>
-          </div>
         </div>
       </div>
       <div className="annex-b comSty">
@@ -2765,8 +2740,6 @@ const Sgha_annexB = ({
                                             renderAnnexASelectionTable()}
                                           {partObj.needsAircraftTable &&
                                             renderAircraftOptionsTable()}
-                                          {partObj.needsAdditionalChargesTable &&
-                                            renderAdditionalChargesTable()}
                                           {partObj.needsVariableTable &&
                                             partObj.variableName && (
                                               <Table

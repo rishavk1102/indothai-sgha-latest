@@ -9,6 +9,7 @@ import {
   updateAirportCustomClause,
   withdrawAirportCustomClause,
 } from "../utils/customClauses";
+import { useAuth } from "../context/AuthContext";
 
 /**
  * Minimal propose/edit/withdraw UI — uses existing PrimeReact patterns, no tour restyle.
@@ -19,6 +20,7 @@ export default function ProposeCustomClause({
   anchorSectionKey = null,
   onChange = null,
 }) {
+  const { role } = useAuth();
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [title, setTitle] = useState("");
@@ -74,6 +76,9 @@ export default function ProposeCustomClause({
     setOpen(false);
     notify();
   };
+
+  // Custom clauses are the client's proposals; IndoThai decides them in the inbox.
+  if (role !== "Client") return null;
 
   return (
     <div className="propose-custom-clause mt-3 mb-2" data-tick={tick}>

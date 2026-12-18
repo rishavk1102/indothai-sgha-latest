@@ -35,6 +35,14 @@ const CLIENT_MENU_CORE = [
     match: ["clientdashboard", "client dashboard"],
   },
   {
+    key: "sghaInbox",
+    path: "/dashboard/sgha_inbox",
+    name: "Submission inbox",
+    icon_url: "FiMail",
+    match: ["sgha_inbox"],
+    pathExact: ["/dashboard/sgha_inbox"],
+  },
+  {
     key: "newSgha",
     path: CLIENT_ROUTES.newSgha,
     name: "New SGHA",

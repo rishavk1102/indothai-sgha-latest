@@ -196,20 +196,17 @@ function buildFormDetailsForAirport({
 }
 
 /**
- * Create (or edit) one ClientAnnexASubmission for a single airport.
+ * Annex A selections, form details and aircraft for one airport, built from the
+ * agreement's local state. Shared by client submit and the admin-sent round trip.
  */
-export async function submitSghaForAirport({
+export function buildAirportSubmissionPayload({
   airport,
   formData = {},
-  userId,
-  username,
-  agreementYear,
   annexATemplateContent = null,
   annexAState = null,
   annexBSelections = null,
   aircraftOptions = [],
-  additionalCharges = [],
-  editingSubmissionId = null,
+  draft = loadClientDraft(),
 }) {
   if (!airport?.airport_id) {
     throw new Error("Airport is required");
@@ -227,7 +224,6 @@ export async function submitSghaForAirport({
     ? buildAnnexASubmissionSelections(annexATemplateContent, parsedState)
     : transformToNestedStructure(parsedState);
 
-  const draft = loadClientDraft();
   const storedB =
     annexBSelections ||
     getAnnexBSelections(airportId, draft) || {
@@ -261,6 +257,47 @@ export async function submitSghaForAirport({
     formData,
     selectedCities,
     aircraftVar,
+  });
+
+  return {
+    checkbox_selections: transformedState,
+    form_details,
+    aircraft_options: aircraftVar,
+    annexBSelections: storedB,
+  };
+}
+
+/**
+ * Create (or edit) one ClientAnnexASubmission for a single airport.
+ */
+export async function submitSghaForAirport({
+  airport,
+  formData = {},
+  userId,
+  username,
+  agreementYear,
+  annexATemplateContent = null,
+  annexAState = null,
+  annexBSelections = null,
+  aircraftOptions = [],
+  additionalCharges = [],
+  editingSubmissionId = null,
+}) {
+  const draft = loadClientDraft();
+  const airportId = airport?.airport_id;
+  const {
+    checkbox_selections: transformedState,
+    form_details,
+    aircraft_options: aircraftVar,
+    annexBSelections: storedB,
+  } = buildAirportSubmissionPayload({
+    airport,
+    formData,
+    annexATemplateContent,
+    annexAState,
+    annexBSelections,
+    aircraftOptions,
+    draft,
   });
 
   // Explicit null disables amend (multi-airport create). Undefined falls back to draft edit id.

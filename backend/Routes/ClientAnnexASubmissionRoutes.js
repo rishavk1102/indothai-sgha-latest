@@ -650,7 +650,15 @@ router.get("/annex-a-submissions-list", async (req, res) => {
     } = req.query;
     const airportId = parsePositiveInt(airport_id);
 
-    const baseFilters = [];
+    // Admin-sent SGHAs live in the round-trip inboxes until IndoThai completes them.
+    const baseFilters = [
+      {
+        [Op.or]: [
+          { workflow_status: null },
+          { workflow_status: "Completed" },
+        ],
+      },
+    ];
     if (year) {
       const yearInt = parseInt(year, 10);
       if (!isNaN(yearInt) && yearInt >= 2000 && yearInt <= 2100) {

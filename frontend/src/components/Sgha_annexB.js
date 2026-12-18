@@ -11,6 +11,7 @@ import { fetchAircraftOptionsWithFallback } from "../api/clientCatalog";
 import AgreementBodyHtml from "./AgreementBodyHtml";
 import AgreementSectionPager from "./AgreementSectionPager";
 import ProposeCustomClause from "./ProposeCustomClause";
+import { sghaChangeRowStyle } from "./SghaChangeBadge";
 import { useAuth } from "../context/AuthContext";
 import { getSocket } from "../context/socket";
 import CustomToast from "./CustomToast";
@@ -71,6 +72,7 @@ const Sgha_annexB = ({
   onAirportComplete = null,
   airportId = null,
   onSectionCursorChange = null,
+  reviewBaselineAircraftIds = null,
 }) => {
   const { role, roleId, userId, username } = useAuth();
   const [showPrices, setShowPrices] = useState(role !== "Client");
@@ -263,6 +265,9 @@ const Sgha_annexB = ({
   };
 
   useEffect(() => {
+    // Review mode keeps the client's own ticks. The details-form list is only the
+    // starting proposal, and copying it again would wipe an aircraft they added.
+    if (Array.isArray(reviewBaselineAircraftIds)) return;
     const airportId = selectedCities[0]?.airport_id;
     const ids =
       airportId != null ? getSelectedAircraftIds(formData?.[airportId] || {}) : [];
@@ -271,7 +276,7 @@ const Sgha_annexB = ({
         prev.length === ids.length && prev.every((id, i) => String(id) === String(ids[i]));
       return same ? prev : ids;
     });
-  }, [selectedCities, formData]);
+  }, [selectedCities, formData, reviewBaselineAircraftIds]);
 
   // State for additional charges
   const [additionalCharges, setAdditionalCharges] = useState([]);
@@ -1768,6 +1773,35 @@ const Sgha_annexB = ({
     const updateOtherAircraft = (field, value) =>
       setOtherAircraft((prev) => ({ ...prev, [field]: value }));
 
+    // Client review: compare each row with the aircraft IndoThai proposed.
+    const rowChange = (rowId) => {
+      if (!Array.isArray(reviewBaselineAircraftIds)) return null;
+      const inBaseline = reviewBaselineAircraftIds.some((id) => String(id) === String(rowId));
+      const selected = isSelected(rowId);
+      if (selected && !inBaseline) return "add";
+      if (!selected && inBaseline) return "rem";
+      return null;
+    };
+    const changeTag = (rowId) => {
+      const state = rowChange(rowId);
+      if (!state) return null;
+      return (
+        <span className="d-inline-flex align-items-center gap-2 mt-1">
+          {state === "add" && (
+            <span className="badge rounded-pill text-bg-success">Added by you</span>
+          )}
+          <button
+            type="button"
+            className="btn btn-link btn-sm p-0"
+            onClick={() => toggleAircraftId(rowId)}
+          >
+            Undo
+          </button>
+        </span>
+      );
+    };
+    const rowStyle = (rowId) => sghaChangeRowStyle(rowChange(rowId));
+
     return (
       <Table bordered className="mb-0 mt-4">
         <thead>
@@ -1787,7 +1821,7 @@ const Sgha_annexB = ({
           {aircraftOptions.map((aircraft, index) => {
             const rowId = String(aircraftOptionRowId(aircraft, index));
             return (
-              <tr key={rowId}>
+              <tr key={rowId} style={rowStyle(rowId)}>
                 <td className="align-middle text-center">
                   <Checkbox
                     inputId={`aircraft-option-select-${rowId}`}
@@ -1804,6 +1838,7 @@ const Sgha_annexB = ({
                     <small>
                       Model/Make : <b>{aircraft.Aircraft_model || "—"}</b>
                     </small>
+                    {changeTag(rowId)}
                   </span>
                 </td>
                 <td className="align-middle">{aircraft.Flight_type || "—"}</td>
@@ -1828,7 +1863,7 @@ const Sgha_annexB = ({
               </tr>
             );
           })}
-          <tr>
+          <tr style={rowStyle(OTHER_AIRCRAFT_SELECT_VALUE)}>
             <td className="align-middle text-center">
               <Checkbox
                 inputId="aircraft-option-select-other"
@@ -1841,6 +1876,7 @@ const Sgha_annexB = ({
                 Other
                 {otherSelected && <sup className="text-danger"> *</sup>}
               </label>
+              {changeTag(OTHER_AIRCRAFT_SELECT_VALUE)}
               {otherSelected && (
                 <input
                   id="aircraft-other-name"

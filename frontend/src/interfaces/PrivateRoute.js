@@ -19,7 +19,7 @@ const ProtectedRoute = ({ element: Component }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={localStorage.getItem("sgha_login_path") || "/client/login"} replace />;
   }
 
   return <Component />;
@@ -33,7 +33,7 @@ export const EmployeeRoute = ({ element: Component }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={localStorage.getItem("sgha_login_path") || "/client/login"} replace />;
   }
 
   if (role === 'Client') {
@@ -51,7 +51,7 @@ export const ClientOnlyRoute = ({ element: Component }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/" replace />;
+    return <Navigate to={localStorage.getItem("sgha_login_path") || "/client/login"} replace />;
   }
 
   if (role !== 'Client') {

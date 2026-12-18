@@ -14,8 +14,14 @@ import { Card, Table } from "react-bootstrap";
 import api from "../api/axios";
 import { stringLooksLikeHtml } from "../utils/agreementDocFormat";
 import { walkAgreementListTree } from "../utils/nestedListHtml";
-import { resolveAnnexAItemFlags } from "../utils/annexASelection";
+import {
+  annexAClauseKey,
+  buildAnnexASubmissionSelections,
+  resolveAnnexAItemFlags,
+} from "../utils/annexASelection";
+import { diffKeys, selectionKeySet } from "../utils/sghaWorkflow";
 import AgreementBodyHtml from "./AgreementBodyHtml";
+import SghaChangeBadge, { SghaChangeLegend, sghaChangeStyle } from "./SghaChangeBadge";
 import AgreementSectionPager from "./AgreementSectionPager";
 import ProposeCustomClause from "./ProposeCustomClause";
 import { useAppMessageDialog } from "../hooks/useAppMessageDialog";
@@ -98,6 +104,8 @@ const Sgha_annexA = ({
   airportId = null,
   onSectionCursorChange = null,
   airports = [],
+  reviewBaseline = null,
+  lockServiceTypes = false,
 }) => {
   const { showDialog, messageDialog } = useAppMessageDialog();
   const [visibleRight, setVisibleRight] = useState(false);
@@ -194,6 +202,19 @@ const Sgha_annexA = ({
     }
     return getDefaultState();
   });
+
+  // Client review: IndoThai's selections, and what the client changed from them.
+  const baselineKeys = useMemo(
+    () => (reviewBaseline ? selectionKeySet(reviewBaseline) : null),
+    [reviewBaseline],
+  );
+  const reviewDiff = useMemo(() => {
+    if (!baselineKeys || !Array.isArray(templateData)) return null;
+    return diffKeys(
+      baselineKeys,
+      selectionKeySet(buildAnnexASubmissionSelections(templateData, checkboxStates)),
+    );
+  }, [baselineKeys, templateData, checkboxStates]);
 
   // Checkbox change handlers - For 1.1, 1.2, 1.3, and 1.4 sections
   const handleServiceTypeChange = (serviceType, checked) => {
@@ -1382,6 +1403,7 @@ const Sgha_annexA = ({
 
       return {
         id: itemId,
+        clauseKey: annexAClauseKey(sectionKey, node.index),
         index: node.displayIndex,
         groupHeading: node.groupHeading,
         text: node.text,
@@ -1524,6 +1546,77 @@ const Sgha_annexA = ({
               });
             };
 
+            const toggleType = (type, checked) => {
+              setCheckboxStates((prev) => {
+                const legacyId = item.id.replace(/:f\d+:/, ":");
+                const currentItemState =
+                  prev[sectionKey]?.[item.id] ||
+                  prev[sectionKey]?.[legacyId] || {
+                    ramp: item.ramp === true,
+                    comp: item.comp === true,
+                    cargo: item.cargo === true,
+                  };
+                let updated = {
+                  ...prev,
+                  [sectionKey]: {
+                    ...(prev[sectionKey] || {}),
+                    [item.id]: {
+                      ...currentItemState,
+                      ramp: currentItemState.ramp === true,
+                      comp: currentItemState.comp === true,
+                      cargo: currentItemState.cargo === true,
+                      [type]: checked,
+                      // Sub-items follow the parent's tick
+                      subItems: updateSubItemsRecursivelyServiceType(
+                        currentItemState.subItems || {},
+                        type,
+                        checked,
+                      ),
+                    },
+                  },
+                };
+                // Child items parsed from HTML are stored separately
+                if (
+                  item.subItems &&
+                  Array.isArray(item.subItems) &&
+                  item.subItems.length > 0
+                ) {
+                  updated = updateChildItemsInState(
+                    updated,
+                    sectionKey,
+                    item.subItems,
+                    type,
+                    checked,
+                  );
+                }
+                setTimeout(() => {
+                  saveCheckboxStates(updated);
+                }, 0);
+                return updated;
+              });
+            };
+
+            const selectedNow =
+              (showRamp && rampChecked) ||
+              (showComp && compChecked) ||
+              (showCargo && cargoChecked);
+            const inBaseline =
+              !!baselineKeys && !!item.clauseKey && baselineKeys.has(item.clauseKey);
+            const changeState = !baselineKeys
+              ? null
+              : selectedNow && !inBaseline
+                ? "add"
+                : !selectedNow && inBaseline
+                  ? "rem"
+                  : null;
+            const undoChange = () => {
+              if (mergeCargo) {
+                toggleMerged(inBaseline);
+              } else {
+                toggleType(showRamp ? "ramp" : showComp ? "comp" : "cargo", inBaseline);
+              }
+            };
+
             return (
               <React.Fragment key={item.id}>
               {level === 0 && item.groupHeading?.html && (
@@ -1540,6 +1633,7 @@ const Sgha_annexA = ({
                     ? "clause d-flex align-items-start gap-2"
                     : "d-flex align-items-start gap-2"
                 }
+                style={sghaChangeStyle(changeState)}
               >
                 <div
                   style={{
@@ -1562,174 +1656,21 @@ const Sgha_annexA = ({
                     <Checkbox
                       inputId={`${item.id}-ramp`}
                       checked={rampChecked}
-                      onChange={(e) => {
-                        setCheckboxStates((prev) => {
-                          const legacyId = item.id.replace(/:f\d+:/, ":");
-                          const currentItemState =
-                            prev[sectionKey]?.[item.id] ||
-                            prev[sectionKey]?.[legacyId] || {
-                              ramp: item.ramp === true,
-                              comp: item.comp === true,
-                              cargo: item.cargo === true,
-                            };
-                          const existingSubItems =
-                            currentItemState.subItems || {};
-                          let updated = {
-                            ...prev,
-                            [sectionKey]: {
-                              ...(prev[sectionKey] || {}),
-                              [item.id]: {
-                                ...currentItemState,
-                                ramp: e.checked,
-                                comp: currentItemState.comp === true,
-                                cargo: currentItemState.cargo === true,
-                                // Automatically update all sub-items to match parent's ramp state
-                                subItems: updateSubItemsRecursivelyServiceType(
-                                  existingSubItems,
-                                  "ramp",
-                                  e.checked,
-                                ),
-                              },
-                            },
-                          };
-
-                          // Also update child items stored separately (for parsed HTML items)
-                          if (
-                            item.subItems &&
-                            Array.isArray(item.subItems) &&
-                            item.subItems.length > 0
-                          ) {
-                            updated = updateChildItemsInState(
-                              updated,
-                              sectionKey,
-                              item.subItems,
-                              "ramp",
-                              e.checked,
-                            );
-                          }
-
-                          setTimeout(() => {
-                            saveCheckboxStates(updated);
-                          }, 0);
-                          return updated;
-                        });
-                      }}
+                      onChange={(e) => toggleType("ramp", e.checked)}
                     />
                   )}
                   {showComp && !mergeCargo && (
                     <Checkbox
                       inputId={`${item.id}-comp`}
                       checked={compChecked}
-                      onChange={(e) => {
-                        setCheckboxStates((prev) => {
-                          const legacyId = item.id.replace(/:f\d+:/, ":");
-                          const currentItemState =
-                            prev[sectionKey]?.[item.id] ||
-                            prev[sectionKey]?.[legacyId] || {
-                              ramp: item.ramp === true,
-                              comp: item.comp === true,
-                              cargo: item.cargo === true,
-                            };
-                          const existingSubItems =
-                            currentItemState.subItems || {};
-                          let updated = {
-                            ...prev,
-                            [sectionKey]: {
-                              ...(prev[sectionKey] || {}),
-                              [item.id]: {
-                                ...currentItemState,
-                                ramp: currentItemState.ramp === true,
-                                comp: e.checked,
-                                cargo: currentItemState.cargo === true,
-                                // Automatically update all sub-items to match parent's comp state
-                                subItems: updateSubItemsRecursivelyServiceType(
-                                  existingSubItems,
-                                  "comp",
-                                  e.checked,
-                                ),
-                              },
-                            },
-                          };
-
-                          // Also update child items stored separately (for parsed HTML items)
-                          if (
-                            item.subItems &&
-                            Array.isArray(item.subItems) &&
-                            item.subItems.length > 0
-                          ) {
-                            updated = updateChildItemsInState(
-                              updated,
-                              sectionKey,
-                              item.subItems,
-                              "comp",
-                              e.checked,
-                            );
-                          }
-
-                          setTimeout(() => {
-                            saveCheckboxStates(updated);
-                          }, 0);
-                          return updated;
-                        });
-                      }}
+                      onChange={(e) => toggleType("comp", e.checked)}
                     />
                   )}
                   {showCargo && !mergeCargo && (
                     <Checkbox
                       inputId={`${item.id}-cargo`}
                       checked={cargoChecked}
-                      onChange={(e) => {
-                        setCheckboxStates((prev) => {
-                          const legacyId = item.id.replace(/:f\d+:/, ":");
-                          const currentItemState =
-                            prev[sectionKey]?.[item.id] ||
-                            prev[sectionKey]?.[legacyId] || {
-                              ramp: item.ramp === true,
-                              comp: item.comp === true,
-                              cargo: item.cargo === true,
-                            };
-                          const existingSubItems =
-                            currentItemState.subItems || {};
-                          let updated = {
-                            ...prev,
-                            [sectionKey]: {
-                              ...(prev[sectionKey] || {}),
-                              [item.id]: {
-                                ...currentItemState,
-                                ramp: currentItemState.ramp === true,
-                                comp: currentItemState.comp === true,
-                                cargo: e.checked,
-                                // Automatically update all sub-items to match parent's cargo state
-                                subItems: updateSubItemsRecursivelyServiceType(
-                                  existingSubItems,
-                                  "cargo",
-                                  e.checked,
-                                ),
-                              },
-                            },
-                          };
-
-                          // Also update child items stored separately (for parsed HTML items)
-                          if (
-                            item.subItems &&
-                            Array.isArray(item.subItems) &&
-                            item.subItems.length > 0
-                          ) {
-                            updated = updateChildItemsInState(
-                              updated,
-                              sectionKey,
-                              item.subItems,
-                              "cargo",
-                              e.checked,
-                            );
-                          }
-
-                          setTimeout(() => {
-                            saveCheckboxStates(updated);
-                          }, 0);
-                          return updated;
-                        });
-                      }}
+                      onChange={(e) => toggleType("cargo", e.checked)}
                     />
                   )}
                 </div>
@@ -1748,6 +1689,22 @@ const Sgha_annexA = ({
                         />
                       )}
                     </div>
+                    {changeState && (
+                      <span className="d-flex align-items-center gap-2 flex-shrink-0 ms-auto">
+                        {changeState === "add" && (
+                          <span className="badge rounded-pill text-bg-success">
+                            Added by you
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-link btn-sm p-0"
+                          onClick={undoChange}
+                        >
+                          Undo
+                        </button>
+                      </span>
+                    )}
                   </div>
                   {(() => {
                     if (item.subItems && item.subItems.length > 0) {
@@ -2022,6 +1979,20 @@ const Sgha_annexA = ({
   });
   const currentAnnexAPage =
     annexAPages[annexAPager.pageIndex] || annexAPager.currentPage || null;
+  const pagerPages = reviewDiff
+    ? annexAPages.map((page) => {
+        const inPage = (key) => String(key).startsWith(`${page.key}.`);
+        return {
+          ...page,
+          badge: (
+            <SghaChangeBadge
+              added={reviewDiff.added.filter(inPage).length}
+              removed={reviewDiff.removed.filter(inPage).length}
+            />
+          ),
+        };
+      })
+    : annexAPages;
 
   const otherAirports = (airports || []).filter(
     (a) => a?.airport_id != null && String(a.airport_id) !== String(airportId),
@@ -2181,6 +2152,7 @@ const Sgha_annexA = ({
                   name="servic"
                   value="Comp"
                   checked={checkboxStates.serviceTypes.comp}
+                  disabled={lockServiceTypes}
                   onChange={(e) => handleServiceTypeChange("comp", e.checked)}
                 />
                 <label htmlFor="ingredient1" className="ms-2">
@@ -2194,6 +2166,7 @@ const Sgha_annexA = ({
                   name="servic"
                   value="Ramp"
                   checked={checkboxStates.serviceTypes.ramp}
+                  disabled={lockServiceTypes}
                   onChange={(e) => handleServiceTypeChange("ramp", e.checked)}
                 />
                 <label htmlFor="ingredient2" className="ms-2">
@@ -2207,6 +2180,7 @@ const Sgha_annexA = ({
                   name="servic"
                   value="Cargo"
                   checked={checkboxStates.serviceTypes.cargo}
+                  disabled={lockServiceTypes}
                   onChange={(e) => handleServiceTypeChange("cargo", e.checked)}
                 />
                 <label htmlFor="ingredient3" className="ms-2">
@@ -2218,6 +2192,19 @@ const Sgha_annexA = ({
         )}
       </div>
 
+      {reviewBaseline && (
+        <>
+          <div className="alert alert-info py-2 mb-2">
+            IndoThai prepared this SGHA for you. The ticks are their proposal.
+            Tick or untick anything that should change. Every change is
+            highlighted and sent back to IndoThai.
+          </div>
+          <SghaChangeLegend
+            added={reviewDiff?.added.length || 0}
+            removed={reviewDiff?.removed.length || 0}
+          />
+        </>
+      )}
       <div className="annex-a comSty">
         {annexAPages.length === 0 ? (
           <div className="p-3">
@@ -2229,7 +2216,7 @@ const Sgha_annexA = ({
           </div>
         ) : (
           <AgreementSectionPager
-            pages={annexAPages}
+            pages={pagerPages}
             pageIndex={annexAPager.pageIndex}
             maxUnlockedIndex={annexAPager.maxUnlocked}
             docLabel="Annex A"

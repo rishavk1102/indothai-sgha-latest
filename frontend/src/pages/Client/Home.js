@@ -52,6 +52,27 @@ import {
   getDraftContinuePath,
   hasClientDraft,
 } from "../../utils/clientWorkspace";
+import { PAGE_PERMISSION_NAMES } from "../../utils/employeeWorkspace";
+import {
+  activeWorkflowSession,
+  clearWorkflowSession,
+  WORKFLOW_ROUTES,
+} from "../../utils/sghaWorkflow";
+
+/** Client registration fields that prefill the details form when IndoThai prepares the SGHA. */
+const clientProfileFields = (client) => ({
+  email: client?.email || "",
+  phone_number: client?.phone || "",
+  contact_person: client?.contact_person || "",
+  address_line_1: client?.address1 || "",
+  address_line_2: client?.address2 || "",
+  city: client?.city || "",
+  post_code: client?.pincode || "",
+  state: client?.state || "",
+  country: client?.country || "",
+  pan_card_no: client?.pan || "",
+  gstn: client?.gstin || "",
+});
 
 const STATUS_LABELS = {
   not_started: "Not started",
@@ -67,7 +88,14 @@ const STATUS_BADGE = {
 
 const Home = () => {
   const { role, roleId, userId, username } = useAuth(); // Get roleId from the context
-  const PAGE_NAME = CLIENT_PAGE_PERMISSION_NAMES.newSgha;
+  // IndoThai staff preparing an SGHA for a client reuse this wizard.
+  const [flow] = useState(() => activeWorkflowSession(role));
+  const isAdminFlow = flow?.mode === "admin";
+  const companyName = isAdminFlow ? flow.client?.name || "" : username;
+  const homeRoute = isAdminFlow ? WORKFLOW_ROUTES.adminInbox : CLIENT_HOME;
+  const PAGE_NAME = isAdminFlow
+    ? PAGE_PERMISSION_NAMES.submissionsInbox
+    : CLIENT_PAGE_PERMISSION_NAMES.newSgha;
   const socket = getSocket();
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
   const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
@@ -109,6 +137,15 @@ const Home = () => {
     };
 
     fetchTemplates();
+  }, []);
+
+  useEffect(() => {
+    if (role === "Client") {
+      clearWorkflowSession();
+    } else if (!isAdminFlow) {
+      navigate(WORKFLOW_ROUTES.adminInbox, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -242,13 +279,13 @@ const Home = () => {
 
   const { status: draftSaveStatus, lastSavedAt, flush: flushDraft } =
     useSghaDraftAutosave({
-      enabled: restoredRef.current && selectedCities.length > 0,
+      enabled: restoredRef.current && selectedCities.length > 0 && !isAdminFlow,
       deps: [selectedCities, formData, step, aircraftOptions.length],
       partial: draftPartial,
     });
 
   useEffect(() => {
-    if (step !== 1) return undefined;
+    if (step !== 1 || isAdminFlow) return undefined;
     let cancelled = false;
     const loadBanner = async () => {
       try {
@@ -268,7 +305,7 @@ const Home = () => {
     return () => {
       cancelled = true;
     };
-  }, [step, selectedCities.length]);
+  }, [step, selectedCities.length, isAdminFlow]);
 
   const handleSaveAndExit = async () => {
     setSavingExit(true);
@@ -385,8 +422,10 @@ const Home = () => {
       editingSubmissionId: null,
     };
     saveClientDraft(nextPartial);
-    flushDraft(nextPartial);
-    navigate(CLIENT_ROUTES.agreement, { state: { selectedCities, templateYear, templateName, formData } });
+    if (!isAdminFlow) flushDraft(nextPartial);
+    navigate(isAdminFlow ? WORKFLOW_ROUTES.adminAgreement : CLIENT_ROUTES.agreement, {
+      state: { selectedCities, templateYear, templateName, formData },
+    });
   };
 
   /*----------------------formsubmit------------------------*/
@@ -461,23 +500,28 @@ const Home = () => {
     });
   };
 
-  // Company name is the logged-in client's registered name and cannot be edited.
+  // Company name is the client's registered name and cannot be edited.
   useEffect(() => {
-    if (!username || selectedCities.length === 0) return;
+    if (!companyName || selectedCities.length === 0) return;
     setFormData((prev) => {
       let changed = false;
       const next = { ...prev };
       selectedCities.forEach((airport) => {
         const id = airport.airport_id;
         const current = next[id] || {};
-        if (current.company_name !== username) {
-          next[id] = { ...current, company_name: username };
+        if (current.company_name !== companyName) {
+          next[id] = {
+            ...(isAdminFlow && !current.company_name ? clientProfileFields(flow.client) : {}),
+            ...current,
+            company_name: companyName,
+          };
           changed = true;
         }
       });
       return changed ? next : prev;
     });
-  }, [username, selectedCities]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [companyName, selectedCities]);
 
   const patchAirportRow = (airport_id, patch) => {
     setFormData((prev) => {
@@ -601,11 +645,11 @@ const Home = () => {
 
   const handleClearAirportDetails = (airportId) => {
     setFormData((prev) => {
-      const companyName = prev[airportId]?.company_name || username || "";
+      const keptName = prev[airportId]?.company_name || companyName || "";
       const next = {
         ...prev,
         [airportId]: {
-          company_name: companyName,
+          company_name: keptName,
           schedule: false,
           nonschedule: false,
           showServicesFor: false,
@@ -723,12 +767,19 @@ const Home = () => {
       <Row>
         <Col md={12} lg={8}>
           <ClientBreadcrumbs
-            backTo={CLIENT_HOME}
-            backLabel="Home"
-            items={[{ label: "New SGHA" }]}
+            backTo={homeRoute}
+            backLabel={isAdminFlow ? "SGHA round trips" : "Home"}
+            items={[{ label: isAdminFlow ? "Create SGHA" : "New SGHA" }]}
           />
         </Col>
       </Row>
+
+      {isAdminFlow && (
+        <div className="alert alert-info py-2 mb-3">
+          Creating SGHA for <strong>{companyName}</strong>. Choose the airports and fill the details,
+          then tick the agreement before sending it to the client.
+        </div>
+      )}
 
       {missingDraft && (
         <div className="client-missing-draft">
@@ -801,7 +852,7 @@ const Home = () => {
                   title="No airports available"
                   message="Nothing is listed here yet. Return to Home and try again, or contact your handling company."
                   primaryLabel="Go to Home"
-                  primaryTo={CLIENT_HOME}
+                  primaryTo={homeRoute}
                 />
               ) : (
                 <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
@@ -913,23 +964,25 @@ const Home = () => {
               <Button
                 severity="secondary"
                 outlined
-                onClick={() => navigate(CLIENT_HOME)}
-                label="Back to Home"
+                onClick={() => navigate(homeRoute)}
+                label={isAdminFlow ? "Back to SGHA round trips" : "Back to Home"}
                 icon="pi pi-arrow-left"
                 className="py-2 px-4"
                 style={{ width: "fit-content" }}
               />
-              <Button
-                severity="secondary"
-                outlined
-                onClick={handleSaveAndExit}
-                disabled={selectedCities.length === 0 || savingExit}
-                loading={savingExit}
-                label="Save and exit"
-                icon="pi pi-save"
-                className="py-2 px-4"
-                style={{ width: "fit-content" }}
-              />
+              {!isAdminFlow && (
+                <Button
+                  severity="secondary"
+                  outlined
+                  onClick={handleSaveAndExit}
+                  disabled={selectedCities.length === 0 || savingExit}
+                  loading={savingExit}
+                  label="Save and exit"
+                  icon="pi pi-save"
+                  className="py-2 px-4"
+                  style={{ width: "fit-content" }}
+                />
+              )}
               <Button
                 severity="warning"
                 onClick={handleNextStep1}
@@ -1169,7 +1222,7 @@ const Home = () => {
                                   />
                                   <InputText
                                     placeholder="Company Name"
-                                    value={data.company_name || username || ""}
+                                    value={data.company_name || companyName || ""}
                                     disabled
                                     className="w-100"
                                     title="This name cannot be changed"
@@ -1492,7 +1545,7 @@ const Home = () => {
                                   />
                                   <InputText
                                     placeholder="Company Name"
-                                    value={data.company_name || username || ""}
+                                    value={data.company_name || companyName || ""}
                                     disabled
                                     className="w-100"
                                     title="This name cannot be changed"
@@ -1803,16 +1856,18 @@ const Home = () => {
                   icon="pi pi-arrow-left"
                   className="py-2 px-4"
                 />
-                <Button
-                  severity="secondary"
-                  outlined
-                  onClick={handleSaveAndExit}
-                  disabled={savingExit}
-                  loading={savingExit}
-                  label="Save and exit"
-                  icon="pi pi-save"
-                  className="py-2 px-4"
-                />
+                {!isAdminFlow && (
+                  <Button
+                    severity="secondary"
+                    outlined
+                    onClick={handleSaveAndExit}
+                    disabled={savingExit}
+                    loading={savingExit}
+                    label="Save and exit"
+                    icon="pi pi-save"
+                    className="py-2 px-4"
+                  />
+                )}
                 <Button
                   severity="warning"
                   onClick={handleNextStep2}

@@ -106,6 +106,7 @@ export default function AgreementSectionPager({
       >
         <span className="asp-nav-icon">{statusIcon(index)}</span>
         <span className="asp-nav-label">{page.label}</span>
+        {page.badge || null}
       </button>
     );
   };

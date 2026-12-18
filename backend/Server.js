@@ -38,6 +38,7 @@ const ClientAnnexBSubmissionRoutes = require("./Routes/ClientAnnexBSubmissionRou
 const ClientCatalogRoutes = require("./Routes/ClientCatalogRoutes");
 const CommentNotificationRoutes = require("./Routes/CommentNotificationRoutes");
 const SubmissionCustomClauseRoutes = require("./Routes/SubmissionCustomClauseRoutes");
+const SghaWorkflowRoutes = require("./Routes/SghaWorkflowRoutes");
 const TemplateFieldRoutes = require("./Routes/TemplateFieldRoutes");
 const PdfUploadsRoutes = require("./Routes/PdfUploadsRoutes");
 const ensureCommentSchema = require("./services/ensureCommentSchema");
@@ -131,6 +132,7 @@ app.use("/api/client", SghaDraftRoutes);
 app.use("/api/client", ClientCatalogRoutes);
 app.use("/api/client", CommentNotificationRoutes);
 app.use("/api/client", SubmissionCustomClauseRoutes);
+app.use("/api/sgha-workflow", SghaWorkflowRoutes);
 app.use("/api/template-fields", TemplateFieldRoutes);
 app.use("/api/pdf-uploads", PdfUploadsRoutes);
 

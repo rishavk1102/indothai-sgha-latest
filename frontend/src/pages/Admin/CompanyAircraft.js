@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { Row, Col, Breadcrumb, Form, Card, Table } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { InputIcon } from "primereact/inputicon";
 import { IconField } from "primereact/iconfield";
@@ -20,7 +19,7 @@ import api from "../../api/axios.js";
 import { Dialog } from "primereact/dialog";
 import AddCompanyAircraft from "../../components/AddCompanyAircraft.js";
 import EditCompanyAircraft from "../../components/EditCompanyAircraft.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 
 const CompanyAircraft = () => {
@@ -44,9 +43,6 @@ const CompanyAircraft = () => {
     const [visibleRight2, setVisibleRight2] = useState(false);
     const location = useLocation();
     const highlightNewAircraftIds = location.state?.highlightNewAircraftIds ?? [];
-    const goBack = () => {
-        navigate(-1); // This will take the user back to the previous page in history
-    };
 
     useEffect(() => {
         if (!socket) return;
@@ -247,25 +243,13 @@ const CompanyAircraft = () => {
     return (
         <>
 
-            <Row>
-                <Col md={12} lg={6}>
-                    <Breadcrumb>
-                        <Breadcrumb.Item onClick={goBack}>
-                            <IoChevronBackOutline /> Back
-                        </Breadcrumb.Item>
-                        <Breadcrumb.Item active>Aircraft options</Breadcrumb.Item>
-                    </Breadcrumb>
-                </Col>
-                <Col md={12} lg={6} className="text-end">
-                    <Button
-                        label="Add New"
-                        icon="pi pi-plus"
-                        severity="help"
-                        className="py-2"
-                        onClick={() => setVisibleRight(true)}
-                    />
-                </Col>
-            </Row>
+            <EmployeePageHeader
+                title="Aircraft options"
+                subtitle="Aircraft types offered to clients when they pick aircraft in Annex B."
+                items={[{ label: "Aircraft options" }]}
+                primaryLabel="Add aircraft"
+                onPrimary={() => setVisibleRight(true)}
+            />
             <EmployeeRelatedLinks
                 links={[
                     { label: "Airlines", to: EMPLOYEE_ROUTES.airlines },
@@ -273,7 +257,7 @@ const CompanyAircraft = () => {
                     { label: "Services price", to: EMPLOYEE_ROUTES.servicesPrice },
                 ]}
             />
-            <Row className="mx-0 mt-3">
+            <Row>
                 <Col>
                     <Card className="border-0 shadow-sm">
                         <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

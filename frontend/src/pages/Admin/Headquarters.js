@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { InputIcon } from "primereact/inputicon";
 import { IconField } from "primereact/iconfield";
@@ -21,7 +20,7 @@ import { Dialog } from "primereact/dialog";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { useAuth } from "../../context/AuthContext.js";
 import Edit_handling_companies from "../../components/Edit_handling_companies.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Headquarters = () => {
   const { role, roleId } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkHeadquarters;
@@ -34,9 +33,6 @@ const Headquarters = () => {
   const [searchValue, setSearchValue] = useState('');
   const [debouncedSearch] = useDebounce(searchValue, 500); // 500ms debounce
   const navigate = useNavigate();
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
   const [visibleRight, setVisibleRight] = useState(false);
   const [visibleRight2, setVisibleRight2] = useState(false);
   const [selectedBusinessData, setSelectedBusinessData] = useState(null);
@@ -160,25 +156,13 @@ const Headquarters = () => {
   return (
     <>
 
-      <Row>
-        <Col md={12} lg={6}>
-          <Breadcrumb>
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Handling Companies</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={6} className="text-end">
-          <Button
-            label="Add New"
-            icon="pi pi-plus"
-            severity="help"
-            className="py-2"
-            onClick={() => setVisibleRight(true)}
-          />
-        </Col>
-      </Row>
+      <EmployeePageHeader
+        title="Handling companies"
+        subtitle="IndoThai handling companies (headquarters) that own airports and pricing."
+        items={[{ label: "Handling companies" }]}
+        primaryLabel="Add company"
+        onPrimary={() => setVisibleRight(true)}
+      />
       <EmployeeRelatedLinks
         links={[
           { label: "Airports", to: EMPLOYEE_ROUTES.airports },
@@ -186,7 +170,7 @@ const Headquarters = () => {
           { label: "Airlines", to: EMPLOYEE_ROUTES.airlines },
         ]}
       />
-      <Row className="mx-0 mt-3">
+      <Row>
         <Col>
           <Card className="border-0 shadow-sm">
             <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Row, Col, Breadcrumb, Card, Table, Form, CardTitle } from 'react-bootstrap';
+import { Row, Col, Card, Table, Form, CardTitle } from 'react-bootstrap';
 import { TabView, TabPanel } from 'primereact/tabview';
 import { Button } from 'primereact/button';
 import { Calendar } from 'primereact/calendar';
@@ -12,8 +12,7 @@ import GifLoder from '../../interfaces/GifLoder';
 import { useAuth } from "../../context/AuthContext.js";
 import { getSocket } from "../../context/socket.js";
 import { MultiSelect } from 'primereact/multiselect';
-import { IoChevronBackOutline } from "react-icons/io5";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 
 const VerifyEmployee = () => {
@@ -35,9 +34,6 @@ const VerifyEmployee = () => {
     const [businesses, setBusinesses] = useState([]);
 
     
-    const goBack = () => {
-        navigate(-1); // This will take the user back to the previous page in history
-    };
 
     const [airports, setAirports] = useState([]);
     const showMessage = (severity, detail) => {
@@ -337,15 +333,12 @@ const VerifyEmployee = () => {
 
     return (
         <>
+            <EmployeePageHeader
+                title="Verify employees"
+                subtitle="Approve new staff sign-ups and assign their role, company, and airports."
+                items={[{ label: "Verify employees" }]}
+            />
             <Row className='body_content'>
-                <Col md={12} lg={6}>
-                    <Breadcrumb>
-                    <Breadcrumb.Item onClick={goBack}>
-                        <IoChevronBackOutline /> Back
-                    </Breadcrumb.Item>
-                    <Breadcrumb.Item active>Verify employees</Breadcrumb.Item>
-                    </Breadcrumb>
-                </Col>
                 <Col md={12} lg={12}>
                     <EmployeeRelatedLinks
                         links={[
@@ -354,7 +347,7 @@ const VerifyEmployee = () => {
                         ]}
                     />
                 </Col>
-                <Row className='mx-0 mt-5'>
+                <Row className='mx-0 mt-2'>
                     <Card className='mb-4 p-0 border-0 shadow-sm'>
                         <Card.Header className='border-0 pb-0 pe-0 d-flex justify-content-between align-items-center'>
                             <h6 className='text-muted'>Unverified Employees</h6>
@@ -537,6 +530,13 @@ const VerifyEmployee = () => {
                                             </tr>
                                         );
                                     })}
+                                    {unverifiedEmployees.length === 0 && (
+                                        <tr>
+                                            <td colSpan={8} className="text-center text-muted py-4">
+                                                No one is waiting to be verified.
+                                            </td>
+                                        </tr>
+                                    )}
                                 </tbody>
                             </Table>
                         </Card.Body>

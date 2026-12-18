@@ -6,9 +6,8 @@ import { IconField } from "primereact/iconfield";
 import { InputIcon } from "primereact/inputicon";
 import { InputText } from "primereact/inputtext";
 import React, { useEffect, useState } from "react";
-import { Breadcrumb, Card, Col, Form, Row } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
-import { Link, useNavigate } from "react-router-dom";
+import { Card, Col, Form, Row } from 'react-bootstrap';
+import { useNavigate } from "react-router-dom";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
 import api from "../../api/axios";
 import CustomConfirmPopup from '../../components/CustomConfirmPopup';
@@ -17,7 +16,7 @@ import { useAuth } from "../../context/AuthContext";
 import { getSocket } from "../../context/socket";
 import GifLoder from '../../interfaces/GifLoder';
 import AgreementBodyHtml from '../../components/AgreementBodyHtml';
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Section_Template_list = () => {
     const { roleId } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.templatesSections;
@@ -33,10 +32,6 @@ const Section_Template_list = () => {
     const navigate = useNavigate(); // Initialize the navigate function
     const [viewDialogVisible, setViewDialogVisible] = useState(false);
     const [selectedSection, setSelectedSection] = useState(null);
-
-    const goBack = () => {
-        navigate(EMPLOYEE_ROUTES.templates);
-    };
 
     useEffect(() => {
         const fetchTemplates = (roleId, PAGE_NAME) => {
@@ -292,24 +287,16 @@ const Section_Template_list = () => {
         <>
             <Row className="body_content">
                 <Row className="mx-0">
-                    <Col md={12} lg={6}>
-                        <Breadcrumb>
-                            <Breadcrumb.Item onClick={goBack}>
-                                <IoChevronBackOutline /> Back
-                            </Breadcrumb.Item>
-                            <Breadcrumb.Item active>Section library</Breadcrumb.Item>
-                        </Breadcrumb>
-                    </Col>
-                    <Col md={12} lg={6} className="text-end">
-                        <Link to="/dashboard/add_template">
-                            <Button
-                                label="Template"
-                                icon="pi pi-plus"
-                                className="py-2"
-                                severity='help'
-                                style={{ fontSize: '14px' }}
-                            />
-                        </Link>
+                    <Col lg={12}>
+                        <EmployeePageHeader
+                            title="Section library"
+                            subtitle="Reusable Annex A sections you can drop into any SGHA template."
+                            backTo={EMPLOYEE_ROUTES.templates}
+                            backLabel="Templates"
+                            items={[{ label: "Section library" }]}
+                            primaryLabel="Add section"
+                            onPrimary={() => navigate("/dashboard/add_template")}
+                        />
                     </Col>
                     <Col md={12} lg={12}>
                         <EmployeeRelatedLinks

@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { Sidebar } from 'primereact/sidebar';
 import { InputIcon } from "primereact/inputicon";
@@ -15,7 +14,7 @@ import { getSocket } from "../../context/socket";
 import { Dialog } from "primereact/dialog";
 import { useAuth } from "../../context/AuthContext";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Categories = () => {
   const { role, roleId } = useAuth();
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkCategories;
@@ -33,9 +32,6 @@ const Categories = () => {
   const [description, setDescription] = useState('');
   const [editCategoryId, setEditCategoryId] = useState(null);
   const navigate = useNavigate();
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
 
   const [expanded, setExpanded] = useState(false);
   const [value, setValue] = useState('');
@@ -210,25 +206,14 @@ const Categories = () => {
 
   return (
     <>
+      <EmployeePageHeader
+        title="Categories"
+        subtitle="Service categories shown to clients and used across pricing."
+        items={[{ label: "Categories" }]}
+        primaryLabel="Add category"
+        onPrimary={() => setVisibleRight(true)}
+      />
       <Row>
-        <Col md={12} lg={6}>
-          <Breadcrumb>
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Categories</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={6} className="text-end">
-          <Button
-            label="Add Categories"
-            icon="pi pi-plus"
-            severity="warning"
-            className="py-2"
-            onClick={() => setVisibleRight(true)}
-            style={{ fontSize: '14px' }}
-          />
-        </Col>
         <Col md={12} lg={12}>
           <EmployeeRelatedLinks
             links={[

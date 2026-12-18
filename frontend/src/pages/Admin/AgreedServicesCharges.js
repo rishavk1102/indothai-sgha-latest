@@ -1694,17 +1694,18 @@ const AgreedServicesCharges = () => {
    const renderTableContent = () => (
       <Card className='border-0 shadow-0 p-0'>
          <Card.Header className='border-0 shadow-0 pt-3 bg-white'>
-            <div className="d-flex align-items-center gap-1 justify-content-end filterDiv flex-wrap">
+            <div className="page-toolbar page-toolbar--between filterDiv mb-0">
                <Button
                   type="button"
                   size="small"
+                  icon="pi pi-filter"
                   outlined={!filterPendingClauses}
                   severity={filterPendingClauses ? "warning" : "secondary"}
                   label="Custom clauses to review"
-                  className="me-2"
                   onClick={() => setFilterPendingClauses((v) => !v)}
                />
-               <label className="me-2">Sort By</label>
+               <div className="page-toolbar__group">
+               <span className="page-toolbar__label">Sort by</span>
                <Form.Select
                   aria-label="Sort Order"
                   style={{ width: '100px' }}
@@ -1746,6 +1747,7 @@ const AgreedServicesCharges = () => {
                      onChange={(e) => setSearchValue(e.target.value)}
                   />
                </IconField>
+               </div>
             </div>
          </Card.Header>
          <Card.Body>
@@ -2067,6 +2069,7 @@ const AgreedServicesCharges = () => {
       <>
          <EmployeePageHeader
             title="Submission inbox"
+            subtitle="SGHAs clients have submitted, grouped by where they are in review."
             items={[{ label: "Submission inbox" }]}
          />
          

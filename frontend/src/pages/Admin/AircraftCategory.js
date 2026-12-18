@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Row, Col, Breadcrumb, Card, Table, Form } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Card, Table, Form } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { Dialog } from 'primereact/dialog';
 import { MdFlight } from "react-icons/md";
@@ -18,7 +17,7 @@ import { useAuth } from "../../context/AuthContext.js";
 import api from "../../api/axios.js";
 import Add_Aircraft_Category from "../../components/Add_Aircraft_Category.js";
 import Edit_Aircraft_Category from "../../components/Edit_Aircraft_Category.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES } from "../../components/EmployeePageChrome";
 import { PAGE_PERMISSION_NAMES } from "../../utils/employeeWorkspace";
 
 const AircraftCategory = () => {
@@ -28,9 +27,6 @@ const AircraftCategory = () => {
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
     const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
     const navigate = useNavigate();
-    const goBack = () => {
-        navigate(-1); // This will take the user back to the previous page in history
-    };
     const [sortOrder, setSortOrder] = useState('ASC');
     const [perPage, setPerPage] = useState(15);
     const [searchValue, setSearchValue] = useState('');
@@ -169,25 +165,13 @@ const AircraftCategory = () => {
 
     return (
         <>
-            <Row>
-                <Col md={12} lg={8}>
-                    <Breadcrumb>
-                        <Breadcrumb.Item onClick={goBack}>
-                            <IoChevronBackOutline /> Back
-                        </Breadcrumb.Item>
-                        <Breadcrumb.Item active>Aircraft Category</Breadcrumb.Item>
-                    </Breadcrumb>
-                </Col>
-                <Col md={12} lg={4} className="text-end">
-                    <Button
-                        label="Aircraft Category Type"
-                        icon="pi pi-plus"
-                        severity="help"
-                        className="py-2"
-                        onClick={() => setVisible(true)}
-                    />
-                </Col>
-            </Row>
+            <EmployeePageHeader
+                title="Aircraft categories"
+                subtitle="Groupings such as narrow-body and wide-body used to organise aircraft."
+                items={[{ label: "Aircraft categories" }]}
+                primaryLabel="Add category"
+                onPrimary={() => setVisible(true)}
+            />
             <EmployeeRelatedLinks
                 links={[
                     { label: "Aircraft options", to: EMPLOYEE_ROUTES.aircraftOptions },
@@ -195,7 +179,7 @@ const AircraftCategory = () => {
                     { label: "Categories", to: EMPLOYEE_ROUTES.categories },
                 ]}
             />
-            <Row className="mx-0 mt-3">
+            <Row>
                 <Col>
                     <Card className="border-0 shadow-sm">
                         <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

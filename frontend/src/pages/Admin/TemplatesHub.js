@@ -100,6 +100,7 @@ const TemplatesHub = () => {
     <>
       <EmployeePageHeader
         title="Templates"
+        subtitle="One library for reusable SGHA templates. Import a PDF or start blank, then continue in the builder for Main Agreement, Annex A, and Annex B."
         items={[{ label: "Templates" }]}
         primaryLabel="Create template"
         primaryIcon="pi pi-plus"
@@ -109,7 +110,6 @@ const TemplatesHub = () => {
             label="Import PDF"
             icon="pi pi-upload"
             className="py-2"
-            severity="secondary"
             outlined
             onClick={() => navigate(EMPLOYEE_ROUTES.pdfImport)}
           />
@@ -123,10 +123,6 @@ const TemplatesHub = () => {
           { label: "Submission inbox", to: EMPLOYEE_ROUTES.inbox },
         ]}
       />
-
-      <p className="text-muted mb-3">
-        One library for reusable SGHA templates. Import a PDF or start blank, then continue in the builder for Main Agreement, Annex A, and Annex B.
-      </p>
 
       <Row className="g-3 mb-4">
         <Col md={6} lg={4}>
@@ -180,7 +176,6 @@ const TemplatesHub = () => {
                 icon="pi pi-arrow-right"
                 iconPos="right"
                 className="py-2"
-                severity="secondary"
                 outlined
                 onClick={() => navigate(EMPLOYEE_ROUTES.sections)}
               />

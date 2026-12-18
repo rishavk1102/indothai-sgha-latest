@@ -36,7 +36,6 @@ const Sgha_mainagreemment = ({
         .join(", ");
     const [handlingCompanyName, setHandlingCompanyName] = useState("");
     const [visibleRight, setVisibleRight] = useState(false);
-    const [partiesOpen, setPartiesOpen] = useState(true);
     const [templateData, setTemplateData] = useState(null);
     const [loadingTemplate, setLoadingTemplate] = useState(false);
     const [mainAgreementSections, setMainAgreementSections] = useState([]);
@@ -245,77 +244,63 @@ const Sgha_mainagreemment = ({
         mainAgreementSections[pager.pageIndex] ||
         null;
 
+    const partiesIntro = {
+        label: "Parties",
+        content: (
+            <div className="border rounded bg-white p-3">
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                    <h5 className="mb-0">Main Agreement — Parties</h5>
+                    <Button
+                        icon="pi pi-pencil"
+                        className="p-1"
+                        label="Edit"
+                        size="small"
+                        outlined
+                        onClick={() => setVisibleRight(true)}
+                    />
+                </div>
+                <Table className="table mb-0" borderless>
+                    <tbody>
+                        <tr>
+                            <td className="d-flex gap-2 align-items-center">
+                                <span>An Agreement made between :</span>
+                                <b className="mb-0">{clientCompanyName || "Carrier"}</b>
+                                <i className="pi pi-lock text-muted" title="This name cannot be changed" style={{ fontSize: '12px' }} />
+                            </td>
+                        </tr>
+                        <tr>
+                            <td className="d-flex gap-2">
+                                <span>having its principal office at·</span>
+                                <b className="mb-0">{clientOffice || "—"}</b>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be,</td>
+                        </tr>
+                        <tr>
+                            <td className="d-flex gap-2 align-items-center">
+                                <span>and:</span>
+                                <b className="mb-0">{handlingCompanyName}</b>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td className="d-flex gap-2">
+                                <span>having its principal office at·</span>
+                                <b className="mb-0">{airportOffice || "Selected airport"}</b>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td>hereinafter referred to as the 'Handling Company' or the 'Carrier', as the case may be, the Carrier and/or the Handling Company may hereinafter be referred to as the "Party(ies)" Whereby all the parties agree as follows:</td>
+                        </tr>
+                    </tbody>
+                </Table>
+            </div>
+        ),
+    };
+
      return (
         <>
             <div className="main-agreement comSty">
-                <div className={`sgha-top-collapse border rounded bg-white mb-2 ${partiesOpen ? "is-open" : "is-closed"}`}>
-                    <div className="sgha-top-collapse__bar d-flex justify-content-between align-items-center gap-2 px-3 py-2">
-                        <button
-                            type="button"
-                            className="sgha-top-collapse__toggle btn btn-link text-decoration-none text-dark p-0 d-flex align-items-center gap-2"
-                            onClick={() => setPartiesOpen((v) => !v)}
-                            aria-expanded={partiesOpen}
-                        >
-                            <i className={`pi ${partiesOpen ? "pi-chevron-down" : "pi-chevron-right"}`} />
-                            <span className="fw-semibold">Main Agreement — Parties</span>
-                            {!partiesOpen && (
-                                <span className="text-muted small text-truncate" style={{ maxWidth: 280 }}>
-                                    {clientCompanyName || "Carrier"}
-                                    {handlingCompanyName ? ` · ${handlingCompanyName}` : ""}
-                                </span>
-                            )}
-                        </button>
-                        <Button
-                            icon="pi pi-pencil"
-                            className="p-1 sigedit"
-                            label="Edit"
-                            tooltipOptions="left"
-                            severity="danger"
-                            text
-                            onClick={() => setVisibleRight(true)}
-                        />
-                    </div>
-                    {partiesOpen && (
-                    <div className="sgha-top-collapse__body px-3 pb-3">
-                    <Table className="table mb-0" borderless>
-                        <tbody>
-                            <tr>
-                                <td className="d-flex gap-2 align-items-center">
-                                    <span>An Agreement made between :</span>
-                                    <b className="mb-0">{clientCompanyName || "Carrier"}</b>
-                                    <i className="pi pi-lock text-muted" title="This name cannot be changed" style={{ fontSize: '12px' }} />
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="d-flex gap-2">
-                                    <span>having its principal office at·</span>
-                                    <b className="mb-0">{clientOffice || "—"}</b>
-                                </td>
-                            </tr>
-                            <tr>
-                                <td>hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be,</td>
-                            </tr>
-                            <tr>
-                                <td className="d-flex gap-2 align-items-center">
-                                    <span>and:</span>
-                                    <b className="mb-0">{handlingCompanyName}</b>
-                                </td>
-                            </tr>
-                            <tr>
-                                <td className="d-flex gap-2">
-                                    <span>having its principal office at·</span>
-                                    <b className="mb-0">{airportOffice || "Selected airport"}</b>
-                                </td>
-                            </tr>
-                            <tr>
-                                <td>hereinafter referred to as the 'Handling Company' or the 'Carrier', as the case may be, the Carrier and/or the Handling Company may hereinafter be referred to as the "Party(ies)" Whereby all the parties agree as follows:</td>
-                            </tr>
-                        </tbody>
-                    </Table>
-                    </div>
-                    )}
-                </div>
-
                 {loadingTemplate ? (
                     <div className="text-center p-4 border rounded bg-white">
                         <i className="pi pi-spin pi-spinner me-2"></i>
@@ -328,6 +313,7 @@ const Sgha_mainagreemment = ({
                         maxUnlockedIndex={pager.maxUnlocked}
                         layout="sidebar"
                         docLabel="Main Agreement"
+                        intro={partiesIntro}
                         onSelect={(index) => {
                             pager.goTo(index);
                             setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);

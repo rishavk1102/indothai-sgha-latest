@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table, Image, InputGroup } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table, Image, InputGroup } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { InputIcon } from "primereact/inputicon";
 import { IconField } from "primereact/iconfield";
@@ -19,7 +18,7 @@ import api from '../../api/axios';
 import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { useAuth } from "../../context/AuthContext.js";
 import EditClient from "../../components/EditClient.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Clients = () => {
   const { role, roleId, userId } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.clientsManage;
@@ -36,9 +35,6 @@ const Clients = () => {
   const [selectedClientData, setSelectedClientData] = useState(null);
   const [visibleRight2, setVisibleRight2] = useState(false);
   const navigate = useNavigate();
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
   const socket = getSocket();
   const [fileName, setFileName] = useState('');
   const [date, setDate] = useState('');
@@ -225,33 +221,22 @@ const Clients = () => {
 
   return (
     <>
-      <Row className="mx-0">
-        <Col md={12} lg={6}>
-          <Breadcrumb>
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Clients</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={6} className="text-end">
-          <Button
-            label="Add New"
-            icon="pi pi-plus"
-            severity="help"
-            className="py-1"
-            onClick={() => setVisibleRight(true)}
-          />
+      <EmployeePageHeader
+        title="Clients"
+        subtitle="Airline clients, their contacts, and the airports they operate from."
+        items={[{ label: "Clients" }]}
+        primaryLabel="Add client"
+        onPrimary={() => setVisibleRight(true)}
+        extra={
           <Button
             label="Upload CSV"
             icon="pi pi-file-excel"
-            severity="success"
-            className="py-1 ms-2"
+            className="py-2"
             onClick={() => setVisible(true)}
             outlined
           />
-        </Col>
-      </Row>
+        }
+      />
       <EmployeeRelatedLinks
         links={[
           { label: "Invite links", to: EMPLOYEE_ROUTES.invites },
@@ -259,7 +244,7 @@ const Clients = () => {
           { label: "Headquarters", to: EMPLOYEE_ROUTES.headquarters },
         ]}
       />
-      <Row className="mx-0 mt-3">
+      <Row>
         <Col>
           <Card className="border-0 shadow-sm">
             <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

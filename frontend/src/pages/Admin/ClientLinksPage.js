@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from "react-router-dom";
-import { Col, Row, Card, Breadcrumb, Table, Alert, Badge } from 'react-bootstrap';
+import { Col, Row, Card, Table, Alert, Badge } from 'react-bootstrap';
 import { Button } from "primereact/button";
 import { Dialog } from 'primereact/dialog';
-import { IoChevronBackOutline } from "react-icons/io5";
 import { MdOutlineDatasetLinked } from "react-icons/md";
 import { FiLink } from "react-icons/fi";
 import { GoUnlink } from "react-icons/go";
@@ -13,7 +12,7 @@ import GifLoder from '../../interfaces/GifLoder';
 import { getSocket } from "../../context/socket";
 import { useAuth } from "../../context/AuthContext";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 const ClientLinksPage = () => {
     const { role, roleId } = useAuth();
@@ -33,9 +32,6 @@ const ClientLinksPage = () => {
     const [generatedLink, setGeneratedLink] = useState('');
     const [dialogVisible, setDialogVisible] = useState(false);
     const navigate = useNavigate();
-    const goBack = () => {
-        navigate(-1); // This will take the user back to the previous page in history
-    };
     // Fetch all links on component mount
     useEffect(() => {
         fetchLinks();
@@ -139,26 +135,20 @@ const ClientLinksPage = () => {
     return (
         <>
             <Row className="body_content">
-                <Row className="mx-0">
-                    <Col sm={6} lg={6} className="mb-4">
-                        <Breadcrumb>
-                            <Breadcrumb.Item onClick={goBack}>
-                                <IoChevronBackOutline /> Back
-                            </Breadcrumb.Item>
-                            <Breadcrumb.Item active>Client Registration Links</Breadcrumb.Item>
-                        </Breadcrumb>
-                    </Col>
-                    <Col sm={6} lg={6} className="mb-4 text-end">
+                <EmployeePageHeader
+                    title="Invite links"
+                    subtitle="Registration links you send to new clients so they can sign up."
+                    items={[{ label: "Invite links" }]}
+                    extra={
                         <Button
                             onClick={() => setClientDialogVisible(true)}
                             loading={loading}
-                            label="Generate New Link"
+                            label="Generate new link"
                             icon="pi pi-link"
-                            className="border-0 py-2"
-                            severity='primary'
+                            className="py-2"
                         />
-                    </Col>
-                </Row>
+                    }
+                />
                 <EmployeeRelatedLinks
                     links={[
                         { label: "Clients", to: EMPLOYEE_ROUTES.clients },

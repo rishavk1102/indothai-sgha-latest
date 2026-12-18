@@ -1,9 +1,11 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Button } from "primereact/button";
 
 /**
  * Sequential reading pager with left sidebar nav (Done / Current / Locked).
  * Optional hierarchical groups via page.groupKey / page.groupLabel (Annex A).
+ * Optional `intro` ({ label, content }) is pinned above the pages: always open,
+ * not counted in progress, shown first until the reader moves past page 1.
  */
 export default function AgreementSectionPager({
   pages = [],
@@ -17,10 +19,19 @@ export default function AgreementSectionPager({
   nextLabel,
   nextDisabled = false,
   layout = "sidebar", // sidebar | stack
+  intro = null,
   children,
 }) {
   const total = pages.length;
   const safeIndex = total > 0 ? Math.min(pageIndex, total - 1) : 0;
+  const [showIntro, setShowIntro] = useState(
+    Boolean(intro) && pageIndex === 0 && maxUnlockedIndex === 0,
+  );
+  const introVisible = Boolean(intro) && showIntro;
+
+  useEffect(() => {
+    if (pageIndex > 0) setShowIntro(false);
+  }, [pageIndex]);
   const progressPct =
     total > 0 ? Math.round(((safeIndex + 1) / total) * 100) : 0;
   const current = pages[safeIndex] || null;
@@ -89,7 +100,7 @@ export default function AgreementSectionPager({
   };
 
   const renderNavItem = ({ page, index }, nested = false) => {
-    const isCurrent = index === safeIndex;
+    const isCurrent = !introVisible && index === safeIndex;
     const locked = index > maxUnlockedIndex;
     return (
       <button
@@ -100,7 +111,9 @@ export default function AgreementSectionPager({
         } ${locked ? "is-locked" : ""}`}
         disabled={locked}
         onClick={() => {
-          if (!locked && typeof onSelect === "function") onSelect(index);
+          if (locked) return;
+          setShowIntro(false);
+          if (typeof onSelect === "function") onSelect(index);
         }}
         title={locked ? "Finish previous sections first" : page.label}
       >
@@ -111,9 +124,24 @@ export default function AgreementSectionPager({
     );
   };
 
+  const introNavItem = intro && (
+    <button
+      type="button"
+      className={`asp-nav-item asp-nav-item--intro ${introVisible ? "is-current" : ""}`}
+      onClick={() => setShowIntro(true)}
+      title={intro.label}
+    >
+      <span className="asp-nav-icon">
+        <i className="pi pi-info-circle" style={{ fontSize: 11 }} />
+      </span>
+      <span className="asp-nav-label">{intro.label}</span>
+    </button>
+  );
+
   const sidebar = total > 0 && (
     <nav className="asp-sidebar" aria-label={`${docLabel} navigation`}>
       <div className="asp-sidebar__title">{docLabel}</div>
+      {introNavItem}
       {hierarchical
         ? groups.map((group) => {
             const st = groupStatus(group);
@@ -157,7 +185,11 @@ export default function AgreementSectionPager({
   const progressHeader = (
     <div className="asp-progress">
       <div className="asp-progress__text small text-muted">
-        {groupMeta ? (
+        {introVisible ? (
+          <>
+            {docLabel} · {intro.label}
+          </>
+        ) : groupMeta ? (
           <>
             Section {groupMeta.groupOrdinal} of {groupMeta.groupCount}, subsection{" "}
             {groupMeta.localOrdinal} of {groupMeta.localCount}
@@ -178,7 +210,25 @@ export default function AgreementSectionPager({
     </div>
   );
 
-  const footer =
+  const firstLabel = pages[0]?.label;
+  const introFooter = (
+    <div className="asp-footer d-flex justify-content-end gap-2 mt-3">
+      <Button
+        icon="pi pi-arrow-right"
+        iconPos="right"
+        className="py-2"
+        severity="warning"
+        onClick={() => setShowIntro(false)}
+        label={safeIndex === 0 && firstLabel ? `Continue to ${firstLabel}` : "Continue reading"}
+      />
+    </div>
+  );
+
+  const body = introVisible ? intro.content : children;
+
+  const footer = introVisible ? (
+    introFooter
+  ) : (
     showFooterNav && (
       <div className="asp-footer d-flex justify-content-between gap-2 mt-3">
         <Button
@@ -186,9 +236,15 @@ export default function AgreementSectionPager({
           className="py-2"
           severity="secondary"
           outlined
-          disabled={safeIndex <= 0}
-          onClick={() => typeof onPrev === "function" && onPrev()}
-          label="Previous section"
+          disabled={safeIndex <= 0 && !intro}
+          onClick={() => {
+            if (safeIndex <= 0 && intro) {
+              setShowIntro(true);
+              return;
+            }
+            if (typeof onPrev === "function") onPrev();
+          }}
+          label={safeIndex <= 0 && intro ? intro.label : "Previous section"}
         />
         <Button
           icon="pi pi-arrow-right"
@@ -206,14 +262,15 @@ export default function AgreementSectionPager({
           }
         />
       </div>
-    );
+    )
+  );
 
   if (layout !== "sidebar") {
     return (
       <div className="agreement-section-pager layout-stack">
         {progressHeader}
         {sidebar}
-        <div className="asp-body mb-3">{children}</div>
+        <div className="asp-body mb-3">{body}</div>
         {footer}
       </div>
     );
@@ -224,7 +281,7 @@ export default function AgreementSectionPager({
       {sidebar}
       <div className="asp-main">
         {progressHeader}
-        <div className="asp-body">{children}</div>
+        <div className="asp-body">{body}</div>
         {footer}
       </div>
     </div>

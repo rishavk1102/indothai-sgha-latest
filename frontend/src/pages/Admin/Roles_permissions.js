@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { IconField } from "primereact/iconfield";
 import { InputIcon } from "primereact/inputicon";
@@ -15,7 +14,7 @@ import { useAuth } from "../../context/AuthContext";
 import GifLoder from '../../interfaces/GifLoder';
 import { Dialog } from "primereact/dialog";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Roles_permissions = () => {
   const navigate = useNavigate();
   const socket = getSocket();
@@ -25,9 +24,6 @@ const Roles_permissions = () => {
   const [debouncedSearch] = useDebounce(searchTerm, 500); // 500ms debounce
   const [visibleRight, setVisibleRight] = useState(false);
   const [visibleRight2, setVisibleRight2] = useState(false);
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
   const { role, roleId } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.peopleRoles;
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -140,33 +136,20 @@ const Roles_permissions = () => {
   return (
     <>
 
-      <Row className="mx-0 align-items-center d-fltx">
-        <Col md={12} lg={5}>
-          <Breadcrumb className="mb-0">
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Roles & Permissions</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={7} className="text-end">
-          <Button
-            label="Add Role"
-            icon="pi pi-plus"
-            severity="help"
-            className="py-2"
-            onClick={() => setVisibleRight(true)}
-            style={{ fontSize: "14px" }}
-          />
-        </Col>
-      </Row>
+      <EmployeePageHeader
+        title="Roles and permissions"
+        subtitle="What each role can view, add, edit, and delete."
+        items={[{ label: "Roles and permissions" }]}
+        primaryLabel="Add role"
+        onPrimary={() => setVisibleRight(true)}
+      />
       <EmployeeRelatedLinks
         links={[
           { label: "Verify employees", to: EMPLOYEE_ROUTES.verify },
           { label: "Directory", to: EMPLOYEE_ROUTES.directory },
         ]}
       />
-      <Row className="mx-0 mt-3">
+      <Row>
         <Col>
           <Card className="border-0 shadow-sm">
             <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { Row, Col, Breadcrumb, Card } from 'react-bootstrap';
+import { Row, Col, Card } from 'react-bootstrap';
 import '../../assets/css/employelist.css';
 import { Button } from 'primereact/button';
 import { Link } from 'react-router-dom';
@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { getSocket, waitForSocketConnection, isSocketConnected } from '../../context/socket';
 import { Dialog } from "primereact/dialog";
 import GifLoder from '../../interfaces/GifLoder';
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Employelist = () => {
     const { role, roleId } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.peopleDirectory;
@@ -141,13 +141,12 @@ const Employelist = () => {
         <>
             <Row className='body_content w-100'>
                 <Row className="justify-content-start">
-                    <Col md={6} lg={3} className='mb-0'>
-                        <Breadcrumb>
-                            <Breadcrumb.Item onClick={() => navigate(-1)} style={{ cursor: "pointer" }}>
-                                <i className="pi pi-angle-left"></i> Back
-                            </Breadcrumb.Item>
-                            <Breadcrumb.Item active>Directory</Breadcrumb.Item>
-                        </Breadcrumb>
+                    <Col lg={12}>
+                        <EmployeePageHeader
+                            title="Directory"
+                            subtitle="Everyone on the IndoThai team, with their role and contact details."
+                            items={[{ label: "Directory" }]}
+                        />
                     </Col>
                     <Col md={12} lg={12} className="mb-3">
                         <EmployeeRelatedLinks

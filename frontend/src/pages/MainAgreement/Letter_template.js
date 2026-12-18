@@ -1,11 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Row, Col, Breadcrumb, Table, Card } from 'react-bootstrap'; // Added Button import
+import { Row, Col, Table, Card } from 'react-bootstrap'; // Added Button import
 import { DataTable } from 'primereact/datatable';
-import { IoChevronBackOutline } from "react-icons/io5";
 import { Column } from 'primereact/column';
 import CustomToast from '../../components/CustomToast';
 import { Button } from 'primereact/button'; // Import PrimeReact Button
-import { Link } from 'react-router-dom';
 import CustomConfirmPopup from '../../components/CustomConfirmPopup';
 import { Dialog } from 'primereact/dialog'; // Import PrimeReact Dialog
 import logoImage from '../../assets/images/logo.png';
@@ -17,7 +15,7 @@ import { getSocket } from '../../context/socket';
 import GifLoder from '../../interfaces/GifLoder';
 import AgreementBodyHtml from '../../components/AgreementBodyHtml';
 import { Sidebar } from 'primereact/sidebar';
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 const Letter_template = () => {
   const navigate = useNavigate(); // Initialize the navigate function
@@ -30,9 +28,6 @@ const Letter_template = () => {
   const toastRef = useRef(null);
   const [selectedTemplate, setSelectedTemplate] = useState(null); // State for the selected template data
   const [dialogVisible, setDialogVisible] = useState(false); // Dialog visibility 
-    const goBack = () => {
-    navigate(EMPLOYEE_ROUTES.templates);
-  };
 const showMessage = (severity, detail) => {
   const summary = severity.charAt(0).toUpperCase() + severity.slice(1);
   if (toastRef.current) {
@@ -287,24 +282,16 @@ if (unauthorized) {
     <>
       <Row className="body_content">
         <Row className="mx-0">
-          <Col md={12} lg={6}>
-              <Breadcrumb>
-               <Breadcrumb.Item onClick={goBack}>
-                    <IoChevronBackOutline /> Back
-                </Breadcrumb.Item>
-                  <Breadcrumb.Item active>Main Agreement</Breadcrumb.Item>
-              </Breadcrumb>
-          </Col>
-          <Col md={12} lg={6} className="text-end">
-                <Link to="/dashboard/addagreement">
-                  <Button
-                    label="Template"
-                    icon="pi pi-plus"
-                    className="py-2"
-                    severity='help'
-                    style={{ fontSize: '14px' }}
-                  />
-                </Link>
+          <Col lg={12}>
+            <EmployeePageHeader
+              title="Main Agreement"
+              subtitle="Main Agreement letter templates used as the first part of every SGHA."
+              backTo={EMPLOYEE_ROUTES.templates}
+              backLabel="Templates"
+              items={[{ label: "Main Agreement" }]}
+              primaryLabel="Add letter"
+              onPrimary={() => navigate("/dashboard/addagreement")}
+            />
           </Col>
         </Row>
         <EmployeeRelatedLinks

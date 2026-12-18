@@ -1,0 +1,307 @@
+/*
+ * IndoThai brand layer. Loaded after Bootstrap and the PrimeReact theme.
+ * Palette and patterns follow docs/prototype/sgha-redesign-tour-v2.html;
+ * usage rules live in docs/UI_GUIDELINES.md.
+ */
+:root {
+  --it-orange: #ee8a2d;
+  --it-orange-hover: #d8761c;
+  --it-orange-soft: #fef2e6;
+  --it-orange-deep: #c96a12;
+  --it-purple: #7b3f98;
+  --it-purple-hover: #66327f;
+  --it-purple-soft: #f4eaf9;
+  --it-ink: #1c1a22;
+  --it-muted: #6b6775;
+  --it-line: #e7e3ec;
+  --it-bg: #f7f6f9;
+  --it-panel: #ffffff;
+  --it-head: #f5f3f8;
+  --it-green: #2e9e6b;
+  --it-green-soft: #e6f5ee;
+  --it-amber: #b7700f;
+  --it-amber-soft: #fff3dc;
+  --it-radius: 10px;
+}
+
+body {
+  background-color: var(--it-bg) !important;
+  color: var(--it-ink);
+}
+
+/* ---------- Page header ---------- */
+.employee-page-header {
+  align-items: flex-end;
+  margin-bottom: 18px;
+}
+.employee-page-header__title {
+  margin: 6px 0 0;
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--it-ink);
+}
+.employee-page-header__subtitle {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--it-muted);
+  max-width: 720px;
+}
+.employee-page-header__actions .p-button {
+  white-space: nowrap;
+}
+
+/* ---------- Panels, toolbars, empty states ---------- */
+.page-panel {
+  background: var(--it-panel);
+  border: 1px solid var(--it-line);
+  border-radius: var(--it-radius);
+  padding: 16px;
+}
+.page-panel--flush {
+  padding: 0;
+  overflow: hidden;
+}
+.page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.page-toolbar--between {
+  justify-content: space-between;
+}
+.page-toolbar__group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.page-toolbar__label {
+  font-size: 13px;
+  color: var(--it-muted);
+  white-space: nowrap;
+}
+.page-toolbar .form-select,
+.page-toolbar .p-dropdown,
+.page-toolbar .p-inputtext {
+  width: auto;
+  min-width: 120px;
+  max-width: 340px;
+}
+.page-toolbar .p-input-icon-left {
+  flex: 1 1 200px;
+  max-width: 280px;
+}
+.page-toolbar .p-input-icon-left .p-inputtext {
+  width: 100%;
+  max-width: none;
+}
+.empty-state {
+  text-align: center;
+  padding: 36px 16px;
+  color: var(--it-muted);
+  border: 1px dashed #d9d2e2;
+  border-radius: var(--it-radius);
+  background: #fbfafc;
+}
+.empty-state h6 {
+  color: var(--it-ink);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.empty-state p {
+  margin: 0;
+  font-size: 13.5px;
+}
+
+/* Leave room for the native chevron (common_style forces 15px on both sides). */
+.form-select {
+  padding-right: 36px !important;
+  text-overflow: ellipsis;
+}
+
+.app-shell-main .p-avatar {
+  flex-shrink: 0;
+}
+
+/* ---------- Cards ---------- */
+.app-shell-main .card {
+  border-color: var(--it-line);
+  border-radius: var(--it-radius);
+}
+
+/* ---------- Buttons ---------- */
+.p-button {
+  border-radius: 8px;
+}
+.p-button.p-button-warning:not(.p-button-outlined):not(.p-button-text) {
+  background: var(--it-orange);
+  border-color: var(--it-orange);
+  color: #fff;
+}
+.p-button.p-button-warning:not(.p-button-outlined):not(.p-button-text):enabled:hover {
+  background: var(--it-orange-hover);
+  border-color: var(--it-orange-hover);
+}
+.p-button.p-button-warning.p-button-outlined,
+.p-button.p-button-warning.p-button-text {
+  color: var(--it-orange-deep);
+}
+.p-button.p-button-warning.p-button-outlined {
+  border-color: var(--it-orange);
+}
+.p-button.p-button-help:not(.p-button-outlined):not(.p-button-text) {
+  background: var(--it-purple);
+  border-color: var(--it-purple);
+  color: #fff;
+}
+.p-button.p-button-help:not(.p-button-outlined):not(.p-button-text):enabled:hover {
+  background: var(--it-purple-hover);
+  border-color: var(--it-purple-hover);
+}
+.p-button.p-button-help.p-button-outlined,
+.p-button.p-button-help.p-button-text {
+  color: var(--it-purple);
+}
+.p-button.p-button-help.p-button-outlined {
+  border-color: var(--it-purple);
+}
+/* Secondary action: plain outlined button is purple outline, as in the prototype. */
+.p-button.p-button-outlined:not(.p-button-secondary):not(.p-button-success):not(.p-button-info):not(.p-button-warning):not(.p-button-help):not(.p-button-danger):not(.p-button-contrast) {
+  color: var(--it-purple);
+  border-color: var(--it-purple);
+  background: #fff;
+}
+.p-button.p-button-outlined:not(.p-button-secondary):not(.p-button-success):not(.p-button-info):not(.p-button-warning):not(.p-button-help):not(.p-button-danger):not(.p-button-contrast):enabled:hover {
+  background: var(--it-purple-soft);
+}
+
+/* ---------- Tables (Bootstrap) ---------- */
+.app-shell-main .table {
+  --bs-table-border-color: var(--it-line);
+  color: var(--it-ink);
+}
+.app-shell-main .table-primary,
+.app-shell-main .table > thead.table-primary,
+.app-shell-main .table > thead > tr.table-primary {
+  --bs-table-bg: var(--it-head);
+  --bs-table-color: var(--it-ink);
+  --bs-table-border-color: var(--it-line);
+}
+.app-shell-main .table > thead > tr > th {
+  background-color: var(--it-head);
+  color: #4b4756;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  border-bottom: 1px solid var(--it-line);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+.app-shell-main .table > tbody > tr:hover > td {
+  --bs-table-bg-state: #fbfafc;
+}
+.importTable .table-fixed-header thead th {
+  background-color: var(--it-head);
+}
+
+/* ---------- Tabs ---------- */
+.app-shell-main .nav-tabs {
+  border-bottom: 1px solid var(--it-line);
+  gap: 4px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+.app-shell-main .nav-tabs .nav-link {
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 8px 8px 0 0;
+  margin-bottom: -1px;
+  color: var(--it-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  padding: 10px 16px;
+  white-space: nowrap;
+}
+.app-shell-main .nav-tabs .nav-link:hover {
+  color: var(--it-ink);
+  background: #f3f1f6;
+}
+.app-shell-main .nav-tabs .nav-link.active {
+  color: var(--it-orange-deep);
+  background: var(--it-orange-soft);
+  border-bottom-color: var(--it-orange);
+  font-weight: 600;
+}
+.app-shell-main .nav-tabs .nav-link .badge {
+  font-weight: 600;
+}
+.p-tabview .p-tabview-nav {
+  border-bottom: 1px solid var(--it-line) !important;
+  background: transparent;
+}
+.p-tabview .p-tabview-nav li .p-tabview-nav-link {
+  border-width: 0 0 3px 0;
+  border-color: transparent;
+  border-radius: 8px 8px 0 0;
+  background: transparent;
+  color: var(--it-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+  padding: 10px 16px !important;
+}
+.p-tabview .p-tabview-nav li.p-highlight .p-tabview-nav-link {
+  background: var(--it-orange-soft);
+  border-color: var(--it-orange);
+  color: var(--it-orange-deep);
+  font-weight: 600;
+}
+.p-tabview .p-tabview-panels {
+  padding: 16px 0 0;
+  background: transparent;
+}
+
+/* ---------- Related links strip ---------- */
+.employee-related-links {
+  background: var(--it-panel);
+  border-color: var(--it-line);
+  padding: 10px 14px;
+  margin: 0 0 18px;
+}
+.employee-related-links__item {
+  color: var(--it-purple);
+  border-color: #e2d6ea;
+  padding: 4px 12px;
+}
+.employee-related-links__item:hover {
+  background: var(--it-purple-soft);
+  color: var(--it-purple-hover);
+}
+
+/* ---------- Wide tables: keep actions reachable ---------- */
+.submission-inbox-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--it-line);
+  border-radius: var(--it-radius);
+  background: var(--it-panel);
+}
+.submission-inbox-table-wrap .submission-inbox-table {
+  margin-bottom: 0;
+}
+.submission-inbox-table th.col-actions,
+.submission-inbox-table td.col-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--it-panel);
+  box-shadow: -1px 0 0 var(--it-line);
+}
+.submission-inbox-table thead th.col-actions {
+  background: var(--it-head);
+}

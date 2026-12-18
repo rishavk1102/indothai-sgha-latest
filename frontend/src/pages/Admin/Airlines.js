@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { InputIcon } from "primereact/inputicon";
 import { IconField } from "primereact/iconfield";
@@ -21,7 +20,7 @@ import { useAuth } from "../../context/AuthContext.js";
 import api from "../../api/axios.js";
 import { Dialog } from "primereact/dialog";
 import Edit_Airlines from "../../components/Edit_Airlines.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Airlines = () => {
   const [visibleRight, setVisibleRight] = useState(false);
   const navigate = useNavigate();
@@ -43,9 +42,6 @@ const Airlines = () => {
   const [selectedClient, setSelectedClient] = useState('');
   const [airlines, setAirlines] = useState([]);
   const [selectedAirlineData, setSelectedAirlineData] = useState(null);
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
 
   useEffect(() => {
     if (socket) {
@@ -244,25 +240,13 @@ const Airlines = () => {
   return (
     <>
 
-      <Row>
-        <Col md={12} lg={6}>
-          <Breadcrumb>
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Airlines</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={6} className="text-end">
-          <Button
-            label="Add New"
-            icon="pi pi-plus"
-            severity="help"
-            className="py-2"
-            onClick={() => setVisibleRight(true)}
-          />
-        </Col>
-      </Row>
+      <EmployeePageHeader
+        title="Airlines"
+        subtitle="Airlines served at each airport and handling company."
+        items={[{ label: "Airlines" }]}
+        primaryLabel="Add airline"
+        onPrimary={() => setVisibleRight(true)}
+      />
       <EmployeeRelatedLinks
         links={[
           { label: "Airports", to: EMPLOYEE_ROUTES.airports },
@@ -270,7 +254,7 @@ const Airlines = () => {
           { label: "Clients", to: EMPLOYEE_ROUTES.clients },
         ]}
       />
-      <Row className="mx-0 mt-3">
+      <Row>
         <Col>
           <Card className="border-0 shadow-sm">
             <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

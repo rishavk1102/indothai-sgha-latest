@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
-import { Row, Col, Card, Form, InputGroup, Badge, Tab, Table, Breadcrumb } from "react-bootstrap";
+import { Card, Form, InputGroup, Badge, Tab, Table } from "react-bootstrap";
 import { Button } from "primereact/button";
 import { Sidebar } from 'primereact/sidebar';
 import { TabView, TabPanel } from 'primereact/tabview';
@@ -12,7 +12,7 @@ import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { Dialog } from "primereact/dialog";
 import FlightTypeServices from "../../components/FlightTypeServices.js";
 import AddServicePriceSidebar from "../../components/AddServicePriceSidebar.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Services_Price = () => {
     const { roleId, userId } = useAuth();
     const socket = getSocket();
@@ -174,51 +174,13 @@ const Services_Price = () => {
 
     return (
         <>
-            <Row className="mb-4">
-                <Col md={12} lg={4}>
-                    <Breadcrumb>
-                        <Breadcrumb.Item active>Services price</Breadcrumb.Item>
-                    </Breadcrumb>
-                </Col>
-                <Col md={12} lg={8} className="text-end">
-                    <div className="d-flex align-items-center gap-1 justify-content-end filterDiv">
-                        <label className="me-2">Sort By</label>
-                        <Form.Select
-                            aria-label="Business Filter"
-                            style={{ width: '340px' }}
-                            value={selectedBusiness}
-                            onChange={(e) => setSelectedBusiness(e.target.value)}
-                        >
-                            <option value="">Filter By Handling Company</option>
-                            {businesses.map((b) => (
-                                <option key={b.business_id} value={b.business_id}>
-                                    {b.name}
-                                </option>
-                            ))}
-                        </Form.Select>
-                        <Form.Select
-                            aria-label="Airport Filter"
-                            style={{ width: '250px' }}
-                            value={selectedAirport}
-                            onChange={(e) => setSelectedAirport(e.target.value)}
-                        >
-                            <option value="">-- Filter By Airport --</option>
-                            {airports.map(airport => (
-                                <option key={airport.code} value={airport.code}>
-                                    {airport.name}
-                                </option>
-                            ))}
-                        </Form.Select>
-                        <Button
-                            label="Add Service"
-                            icon="pi pi-plus"
-                            className="py-2"
-                            style={{ fontSize: '14px' }}
-                            onClick={() => setSidebarVisible(true)}
-                        />
-                    </div>
-                </Col>
-            </Row>
+            <EmployeePageHeader
+                title="Services price"
+                subtitle="Handling rates per aircraft type and service, by handling company and airport."
+                items={[{ label: "Services price" }]}
+                primaryLabel="Add service"
+                onPrimary={() => setSidebarVisible(true)}
+            />
             <EmployeeRelatedLinks
                 links={[
                     { label: "Additional charges", to: EMPLOYEE_ROUTES.additionalCharges },
@@ -226,7 +188,34 @@ const Services_Price = () => {
                     { label: "Flight types", to: EMPLOYEE_ROUTES.flightType },
                 ]}
             />
-            <Row className="justify-content-center">
+            <div className="page-toolbar filterDiv">
+                <span className="page-toolbar__label">Show</span>
+                <Form.Select
+                    aria-label="Business Filter"
+                    value={selectedBusiness}
+                    onChange={(e) => setSelectedBusiness(e.target.value)}
+                >
+                    <option value="">Filter By Handling Company</option>
+                    {businesses.map((b) => (
+                        <option key={b.business_id} value={b.business_id}>
+                            {b.name}
+                        </option>
+                    ))}
+                </Form.Select>
+                <Form.Select
+                    aria-label="Airport Filter"
+                    value={selectedAirport}
+                    onChange={(e) => setSelectedAirport(e.target.value)}
+                >
+                    <option value="">-- Filter By Airport --</option>
+                    {airports.map(airport => (
+                        <option key={airport.code} value={airport.code}>
+                            {airport.name}
+                        </option>
+                    ))}
+                </Form.Select>
+            </div>
+            <div className="page-panel">
                 <TabView>
                     {flightTypes.map((ft) => (
                         <TabPanel key={ft.Flight_type_id} header={ft.Flight_type_name}>
@@ -235,7 +224,7 @@ const Services_Price = () => {
                         </TabPanel>
                     ))}
                 </TabView>
-            </Row>
+            </div>
             <Sidebar visible={sidebarVisible} position="right" onHide={() => setSidebarVisible(false)} style={{ width: '500px' }} dismissable={false}>
                 <AddServicePriceSidebar
                     visible={sidebarVisible}

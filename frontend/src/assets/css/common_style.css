@@ -1232,6 +1232,11 @@ table td p{
   color: #212529;
   cursor: pointer;
 }
+.agreement-section-pager .asp-nav-item--intro {
+  border-bottom: 1px solid #e7e3ec;
+  border-radius: 6px 6px 0 0;
+  margin-bottom: 4px;
+}
 .agreement-section-pager .asp-nav-item.is-nested {
   padding-left: 28px;
   font-size: 12px;
@@ -1427,7 +1432,8 @@ table td p{
     flex-shrink: 0;
 }
 .documentPart .main-div .main-agreement.comSty > .agreement-section-pager,
-.documentPart .main-div .annex-a.comSty > .agreement-section-pager {
+.documentPart .main-div .annex-a.comSty > .agreement-section-pager,
+.documentPart .main-div .annex-b.comSty > .agreement-section-pager {
     flex: 1 1 auto;
     min-height: 0;
 }

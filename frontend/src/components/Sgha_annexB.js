@@ -1,5 +1,4 @@
 import DOMPurify from "dompurify";
-import { Accordion, AccordionTab } from "primereact/accordion";
 import { Button } from "primereact/button";
 import { Checkbox } from "primereact/checkbox";
 import { Chip } from "primereact/chip";
@@ -2455,6 +2454,121 @@ const Sgha_annexB = ({
     setCopyDialogVisible(false);
   };
 
+  const partiesIntro = {
+    label: "Parties & services",
+    content: (
+        <div className="border rounded bg-white p-3">
+          <div className="d-flex flex-column align-items-center gap-2 mb-3">
+            <h6>IATA STANDARD GROUND HANDLING AGREEMENT ANNEX B — {getSelectedAirportCity(selectedCities) || getSelectedAirportLabel(selectedCities) || "Selected airport"}</h6>
+            <div className="d-flex gap-4">
+              <div className="d-flex align-items-center">
+                <Checkbox
+                  inputId="ingredient1"
+                  name="servic"
+                  value="Comp"
+                  checked={annexAStates?.serviceTypes?.comp || false}
+                  disabled
+                />
+                <label htmlFor="ingredient1" className="ms-2">
+                  <b>COMP</b>
+                </label>
+              </div>
+    
+              <div className="d-flex align-items-center">
+                <Checkbox
+                  inputId="ingredient2"
+                  name="servic"
+                  value="Ramp"
+                  checked={annexAStates?.serviceTypes?.ramp || false}
+                  disabled
+                />
+                <label htmlFor="ingredient2" className="ms-2">
+                  <b>Ramp</b>
+                </label>
+              </div>
+            </div>
+          </div>
+              <Table borderless>
+                <tbody>
+                  <tr>
+                    <td>
+                      <h6>Agreed Services and Charges</h6>
+                      <span>
+                        to the Standard Ground Handling Agreement (SGHA) of
+                        January 2023
+                      </span>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="d-flex align-items-center gap-2">
+                      <span>between: </span>
+                      <b className="mb-0">{clientCompanyName || "Carrier"}</b>
+                      <i
+                        className="pi pi-lock text-muted"
+                        title="This name cannot be changed"
+                        style={{ fontSize: "12px" }}
+                      />
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="">
+                      <span>having its principal office at:</span>
+                      <b className="mb-0">{clientOffice || "—"}</b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>hereinafter referred to as the 'Carrier'</td>
+                  </tr>
+                  <tr>
+                    <td className="d-flex align-items-center gap-2">
+                      <span>and:</span>
+                      <b className="mb-0">{handlingCompanyName}</b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="">
+                      <span>having its principal office at·</span>
+                      <b className="mb-0">{getSelectedAirportOffice(selectedCities, formData) || "Selected airport"}</b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      hereinafter referred to as the 'Handling Company'. The Carrier
+                      and/or the Handling Company may hereinafter be referred to as
+                      the "Party(ies)" effective from:
+                    </td>
+                  </tr>
+        
+                  <tr>
+                    <td className="">
+                      <span>This Annex BX.X for </span>
+                      <b className="mb-0"></b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="">
+                      <span>the location(s) :</span>
+                      <b className="mb-0"></b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="">
+                      <span>is valid from:</span>
+                      <b className="mb-0"></b>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td className="">
+                      <span>and replaces : </span>
+                      <b className="mb-0"></b>
+                    </td>
+                  </tr>
+                </tbody>
+              </Table>
+        </div>
+    ),
+  };
+
   return (
     <>
       {copiedBanner && (
@@ -2560,135 +2674,35 @@ const Sgha_annexB = ({
           </select>
         )}
       </Dialog>
-      <div
-        className="d-flex justify-content-center align-items-center flex-column gap-2 mb-2 p-3 sticky-top"
-        style={{ background: "#f6e9f7", borderRadius: "10px" }}
-      >
-        <h6>IATA STANDARD GROUND HANDLING AGREEMENT ANNEX B — {getSelectedAirportCity(selectedCities) || getSelectedAirportLabel(selectedCities) || "Selected airport"}</h6>
-        <div className="d-flex gap-4">
-          <div className="d-flex align-items-center">
-            <Checkbox
-              inputId="ingredient1"
-              name="servic"
-              value="Comp"
-              checked={annexAStates?.serviceTypes?.comp || false}
-              disabled
-            />
-            <label htmlFor="ingredient1" className="ms-2">
-              <b>COMP</b>
-            </label>
-          </div>
-
-          <div className="d-flex align-items-center">
-            <Checkbox
-              inputId="ingredient2"
-              name="servic"
-              value="Ramp"
-              checked={annexAStates?.serviceTypes?.ramp || false}
-              disabled
-            />
-            <label htmlFor="ingredient2" className="ms-2">
-              <b>Ramp</b>
-            </label>
-          </div>
-        </div>
-      </div>
       <div className="annex-b comSty">
-        <Accordion activeIndex={0}>
-          <AccordionTab header="Agreed Services and Charges">
-            <Table borderless>
-              <tbody>
-                <tr>
-                  <td>
-                    <h6>Agreed Services and Charges</h6>
-                    <span>
-                      to the Standard Ground Handling Agreement (SGHA) of
-                      January 2023
-                    </span>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="d-flex align-items-center gap-2">
-                    <span>between: </span>
-                    <b className="mb-0">{clientCompanyName || "Carrier"}</b>
-                    <i
-                      className="pi pi-lock text-muted"
-                      title="This name cannot be changed"
-                      style={{ fontSize: "12px" }}
-                    />
-                  </td>
-                </tr>
-                <tr>
-                  <td className="">
-                    <span>having its principal office at:</span>
-                    <b className="mb-0">{clientOffice || "—"}</b>
-                  </td>
-                </tr>
-                <tr>
-                  <td>hereinafter referred to as the 'Carrier'</td>
-                </tr>
-                <tr>
-                  <td className="d-flex align-items-center gap-2">
-                    <span>and:</span>
-                    <b className="mb-0">{handlingCompanyName}</b>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="">
-                    <span>having its principal office at·</span>
-                    <b className="mb-0">{getSelectedAirportOffice(selectedCities, formData) || "Selected airport"}</b>
-                  </td>
-                </tr>
-                <tr>
-                  <td>
-                    hereinafter referred to as the 'Handling Company'. The Carrier
-                    and/or the Handling Company may hereinafter be referred to as
-                    the "Party(ies)" effective from:
-                  </td>
-                </tr>
-
-                <tr>
-                  <td className="">
-                    <span>This Annex BX.X for </span>
-                    <b className="mb-0"></b>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="">
-                    <span>the location(s) :</span>
-                    <b className="mb-0"></b>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="">
-                    <span>is valid from:</span>
-                    <b className="mb-0"></b>
-                  </td>
-                </tr>
-                <tr>
-                  <td className="">
-                    <span>and replaces : </span>
-                    <b className="mb-0"></b>
-                  </td>
-                </tr>
-              </tbody>
-            </Table>
-          </AccordionTab>
-          <AccordionTab header="Charges">
-            <div>
+            <>
               {loadingTemplate ? (
                 <div className="text-center p-4">
                   <p>Loading template data...</p>
                 </div>
               ) : items.length > 0 ? (
                 <AgreementSectionPager
+                  intro={partiesIntro}
                   pages={items}
                   pageIndex={activeIndex}
                   maxUnlockedIndex={annexBPager.maxUnlocked}
                   docLabel="Annex B"
                   layout="sidebar"
-                  showFooterNav={false}
                   onSelect={(index) => annexBPager.goTo(index)}
+                  onPrev={() => annexBPager.prev()}
+                  onNext={handleNext}
+                  nextDisabled={isSubmitting}
+                  nextLabel={
+                    activeIndex === items.length - 1
+                      ? isSubmitting
+                        ? multiMode
+                          ? "Saving..."
+                          : "Submitting..."
+                        : multiMode
+                          ? "Finish this airport"
+                          : "Submit"
+                      : undefined
+                  }
                 >
                   <div className="p-2 rounded">
                     {parsedSections.map(
@@ -2852,50 +2866,34 @@ const Sgha_annexB = ({
                 </div>
               )}
 
-              {/* Navigation buttons */}
-              <div className="d-flex justify-content-end gap-3 mt-4">
-                {activeIndex > 0 ? (
+              {items.length === 0 && (
+                <div className="d-flex justify-content-end gap-3 mt-4">
                   <Button
-                    icon="pi pi-arrow-left"
-                    onClick={() => annexBPager.prev()}
-                    className="py-2"
-                    severity="warning"
-                  />
-                ) : (
-                  <span />
-                )}
-
-                <Button
-                  label={
-                    items.length === 0 || activeIndex === items.length - 1
-                      ? isSubmitting
+                    label={
+                      isSubmitting
                         ? multiMode
                           ? "Saving..."
                           : "Submitting..."
                         : multiMode
                           ? "Finish this airport"
                           : "Submit"
-                      : ""
-                  }
-                  icon={
-                    items.length === 0 || activeIndex === items.length - 1
-                      ? isSubmitting
+                    }
+                    icon={
+                      isSubmitting
                         ? "pi pi-spin pi-spinner"
                         : multiMode
                           ? "pi pi-check"
                           : "pi pi-send"
-                      : "pi pi-arrow-right"
-                  }
-                  iconPos="right"
-                  onClick={handleNext}
-                  className="py-2"
-                  severity="warning"
-                  disabled={isSubmitting}
-                />
-              </div>
-            </div>
-          </AccordionTab>
-        </Accordion>
+                    }
+                    iconPos="right"
+                    onClick={handleNext}
+                    className="py-2"
+                    severity="warning"
+                    disabled={isSubmitting}
+                  />
+                </div>
+              )}
+            </>
       </div>
       <CustomToast ref={toastRef} />
     </>

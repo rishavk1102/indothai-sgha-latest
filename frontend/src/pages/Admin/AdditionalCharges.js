@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, useLocation } from "react-router-dom";
-import { Row, Col, Breadcrumb, Card, Table, Form } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Card, Table, Form } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { Dialog } from 'primereact/dialog';
 import { MdFlight } from "react-icons/md";
@@ -18,7 +17,7 @@ import { useAuth } from "../../context/AuthContext.js";
 import api from "../../api/axios.js";
 import Add_Aircraft_Charge from "../../components/Add_Aircraft_Charge.js";
 import Edit_Aircraft_Charge from "../../components/Edit_Aircraft_Charge.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 
 const AdditionalCharges = () => {
@@ -35,9 +34,6 @@ const AdditionalCharges = () => {
     const location = useLocation();
     const highlightNewChargeIds = location.state?.highlightNewChargeIds ?? [];
     const highlightNewAircraftIds = location.state?.highlightNewAircraftIds ?? [];
-    const goBack = () => {
-        navigate(-1); // This will take the user back to the previous page in history
-    };
 
     const [businesses, setBusinesses] = useState([]);
     const [selectedBusiness, setSelectedBusiness] = useState('');
@@ -250,34 +246,24 @@ const AdditionalCharges = () => {
                     </Col>
                 </Row>
             )}
-            <Row className="mb-4">
-                <Col md={12} lg={12} className="d-flex align-items-center justify-content-between mb-3">
-                    <Breadcrumb>
-                        <Breadcrumb.Item onClick={goBack}>
-                            <IoChevronBackOutline /> Back
-                        </Breadcrumb.Item>
-                        <Breadcrumb.Item active>Additional Charges</Breadcrumb.Item>
-                    </Breadcrumb>
-                    <Button
-                        label="Charge"
-                        icon="pi pi-plus"
-                        className="py-2"
-                        style={{ fontSize: '14px' }}
-                        onClick={() => setVisibleRight(true)}
-                    />
-                </Col>
+            <EmployeePageHeader
+                title="Additional charges"
+                subtitle="Extra services (GPU, air starter, and so on) clients can add on top of handling."
+                items={[{ label: "Additional charges" }]}
+                primaryLabel="Add charge"
+                onPrimary={() => setVisibleRight(true)}
+            />
+            <EmployeeRelatedLinks
+                links={[
+                    { label: "Services price", to: EMPLOYEE_ROUTES.servicesPrice },
+                    { label: "Aircraft options", to: EMPLOYEE_ROUTES.aircraftOptions },
+                    { label: "Airlines", to: EMPLOYEE_ROUTES.airlines },
+                ]}
+            />
+            <Row>
                 <Col md={12} lg={12}>
-                    <EmployeeRelatedLinks
-                        links={[
-                            { label: "Services price", to: EMPLOYEE_ROUTES.servicesPrice },
-                            { label: "Aircraft options", to: EMPLOYEE_ROUTES.aircraftOptions },
-                            { label: "Airlines", to: EMPLOYEE_ROUTES.airlines },
-                        ]}
-                    />
-                </Col>
-                <Col md={12} lg={12} className="text-end">
-                    <div className="d-flex align-items-center gap-1 justify-content-end filterDiv">
-                        <label className="me-2">Sort By</label>
+                    <div className="page-toolbar filterDiv">
+                        <span className="page-toolbar__label">Sort by</span>
                         <Form.Select
                             aria-label="Sort Order"
                             style={{ width: '100px' }}
@@ -300,7 +286,6 @@ const AdditionalCharges = () => {
                         </Form.Select>
                         <Form.Select
                             aria-label="Business Filter"
-                            style={{ width: '340px' }}
                             value={selectedBusiness}
                             onChange={(e) => setSelectedBusiness(e.target.value)}
                         >
@@ -313,7 +298,6 @@ const AdditionalCharges = () => {
                         </Form.Select>
                         <Form.Select
                             aria-label="Airport Filter"
-                            style={{ width: '250px' }}
                             value={selectedAirport}
                             onChange={(e) => setSelectedAirport(e.target.value)}
                         >
@@ -336,18 +320,18 @@ const AdditionalCharges = () => {
                     </div>
                 </Col>
             </Row>
-            <Row className="mb-3">
+            <div className="page-panel mb-3">
                 {/* Charges Table */}
-                <Table striped bordered hover responsive>
+                <Table striped bordered hover responsive className="mb-0">
                     <thead>
                         <tr>
-                            <th style={{ width: '100px' }}>Serial. No.</th>
+                            <th style={{ width: '80px' }}>S. No.</th>
                             <th>Service</th>
-                            <th>Applicable for</th>
-                            <th>Unit of Measure</th>
-                            <th style={{ width: '155px' }}>Rate</th>
-                            <th style={{ width: '490px' }}>Remarks</th>
-                            <th style={{ width: '166px' }}>Actions</th>
+                            <th style={{ width: '130px' }}>Applicable for</th>
+                            <th style={{ width: '130px' }}>Unit of measure</th>
+                            <th style={{ width: '130px' }}>Rate</th>
+                            <th>Remarks</th>
+                            <th style={{ width: '100px' }}>Actions</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -366,7 +350,7 @@ const AdditionalCharges = () => {
                                         $ {c.rate_usd || "-"}   {/* ✅ show both INR & USD */}
                                     </td>
                                     <td>{c.Remarks || "-"}</td>
-                                    <td>
+                                    <td className="text-nowrap">
                                         <Button
                                             icon="pi pi-pencil"
                                             className="p-button-sm p-button-text text-primary p-0"
@@ -388,12 +372,12 @@ const AdditionalCharges = () => {
                             ); })
                         ) : (
                             <tr>
-                                <td colSpan="5" className="text-center">No charges found</td>
+                                <td colSpan="7" className="text-center text-muted py-4">No charges found</td>
                             </tr>
                         )}
                     </tbody>
                 </Table>
-            </Row >
+            </div>
 
             <Sidebar visible={visibleRight} position="right" style={{ width: '500px' }} onHide={() => setVisibleRight(false)} dismissable={false}>
                 <Add_Aircraft_Charge onClose={() => setVisibleRight(false)} page_name={PAGE_NAME} />

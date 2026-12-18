@@ -41,6 +41,7 @@ export function EmployeeBreadcrumbs({
 
 export function EmployeePageHeader({
   title,
+  subtitle,
   items = [],
   backTo = EMPLOYEE_HOME,
   backLabel = "Home",
@@ -54,6 +55,7 @@ export function EmployeePageHeader({
       <div>
         <EmployeeBreadcrumbs backTo={backTo} backLabel={backLabel} items={items} />
         {title ? <h4 className="employee-page-header__title">{title}</h4> : null}
+        {subtitle ? <p className="employee-page-header__subtitle">{subtitle}</p> : null}
       </div>
       <div className="employee-page-header__actions">
         {extra}
@@ -62,7 +64,6 @@ export function EmployeePageHeader({
             label={primaryLabel}
             icon={primaryIcon}
             className="py-2"
-            severity="help"
             onClick={onPrimary}
           />
         ) : null}

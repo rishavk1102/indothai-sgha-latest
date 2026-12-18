@@ -1,8 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import Layout from '../../components/Layout';
-import { Row, Col, Breadcrumb, Form, Card, Table, Image, InputGroup } from 'react-bootstrap';
-import { IoChevronBackOutline } from "react-icons/io5";
+import { Row, Col, Form, Card, Table, Image, InputGroup } from 'react-bootstrap';
 import { Button } from 'primereact/button';
 import { InputIcon } from "primereact/inputicon";
 import { IconField } from "primereact/iconfield";
@@ -20,7 +19,7 @@ import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { useAuth } from "../../context/AuthContext.js";
 import api from "../../api/axios.js";
 import EditAirport from "../../components/EditAirport.js";
-import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Airports = () => {
   const [visibleRight, setVisibleRight] = useState(false);
   const navigate = useNavigate();
@@ -40,9 +39,6 @@ const Airports = () => {
   const [visibleRight2, setVisibleRight2] = useState(false);
   const [selectedAirportData, setSelectedAirportData] = useState(null);
 
-  const goBack = () => {
-    navigate(-1); // This will take the user back to the previous page in history
-  };
 
   useEffect(() => {
     if (!socket) return;
@@ -217,25 +213,13 @@ const Airports = () => {
   return (
     <>
 
-      <Row className="mx-0">
-        <Col md={12} lg={6}>
-          <Breadcrumb>
-            <Breadcrumb.Item onClick={goBack}>
-              <IoChevronBackOutline /> Back
-            </Breadcrumb.Item>
-            <Breadcrumb.Item active>Airports</Breadcrumb.Item>
-          </Breadcrumb>
-        </Col>
-        <Col md={12} lg={6} className="text-end">
-          <Button
-            label="Airport"
-            icon="pi pi-plus"
-            severity="help"
-            className="py-1"
-            onClick={() => setVisibleRight(true)}
-          />
-        </Col>
-      </Row>
+      <EmployeePageHeader
+        title="Airports"
+        subtitle="Airports IndoThai handles, with their handling company and location."
+        items={[{ label: "Airports" }]}
+        primaryLabel="Add airport"
+        onPrimary={() => setVisibleRight(true)}
+      />
       <EmployeeRelatedLinks
         links={[
           { label: "Headquarters", to: EMPLOYEE_ROUTES.headquarters },
@@ -243,7 +227,7 @@ const Airports = () => {
           { label: "Clients", to: EMPLOYEE_ROUTES.clients },
         ]}
       />
-      <Row className="mx-0 mt-3">
+      <Row>
         <Col>
           <Card className="border-0 shadow-sm">
             <Card.Header className="pt-3 pb-2 border-0 bg-transparent">

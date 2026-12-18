@@ -115,8 +115,6 @@ const Sgha_annexA = ({
   const [copyTargets, setCopyTargets] = useState([]);
   const [copySourceId, setCopySourceId] = useState(null);
   const [copiedBanner, setCopiedBanner] = useState(null);
-  const [serviceHeaderOpen, setServiceHeaderOpen] = useState(true);
-
   // State for cards
   const [currentCardIndex, setCurrentCardIndex] = useState(0);
 
@@ -1989,6 +1987,44 @@ const Sgha_annexA = ({
   });
   const currentAnnexAPage =
     annexAPages[annexAPager.pageIndex] || annexAPager.currentPage || null;
+  const serviceTypesIntro = {
+    label: "Service types",
+    content: (
+      <Card className="h-auto border-0 shadow-0">
+        <Card.Body className="d-flex flex-column align-items-center gap-3">
+          <h6 className="mb-0">IATA Standard Ground Handling Agreement ANNEX A</h6>
+          <div className="d-flex gap-4">
+            <div className="d-flex align-items-center">
+              <Checkbox
+                inputId="ingredient1"
+                name="servic"
+                value="Comp"
+                checked={checkboxStates.serviceTypes.comp}
+                disabled={lockServiceTypes}
+                onChange={(e) => handleServiceTypeChange("comp", e.checked)}
+              />
+              <label htmlFor="ingredient1" className="ms-2">
+                <b>COMP</b>
+              </label>
+            </div>
+            <div className="d-flex align-items-center">
+              <Checkbox
+                inputId="ingredient2"
+                name="servic"
+                value="Ramp"
+                checked={checkboxStates.serviceTypes.ramp}
+                disabled={lockServiceTypes}
+                onChange={(e) => handleServiceTypeChange("ramp", e.checked)}
+              />
+              <label htmlFor="ingredient2" className="ms-2">
+                <b>Ramp</b>
+              </label>
+            </div>
+          </div>
+        </Card.Body>
+      </Card>
+    ),
+  };
   const pagerPages = reviewDiff
     ? annexAPages.map((page) => {
         const inPage = (key) => String(key).startsWith(`${page.key}.`);
@@ -2126,66 +2162,6 @@ const Sgha_annexA = ({
           </select>
         )}
       </Dialog>
-      <div
-        className={`sgha-top-collapse mb-2 ${serviceHeaderOpen ? "is-open" : "is-closed"}`}
-        style={{ background: "#f6e9f7", borderRadius: "10px" }}
-      >
-        <div className="sgha-top-collapse__bar d-flex justify-content-between align-items-center gap-2 px-3 py-2">
-          <button
-            type="button"
-            className="sgha-top-collapse__toggle btn btn-link text-decoration-none text-dark p-0 d-flex align-items-center gap-2"
-            onClick={() => setServiceHeaderOpen((v) => !v)}
-            aria-expanded={serviceHeaderOpen}
-          >
-            <i className={`pi ${serviceHeaderOpen ? "pi-chevron-down" : "pi-chevron-right"}`} />
-            <span className="fw-semibold">Annex A — Service types</span>
-            {!serviceHeaderOpen && (
-              <span className="text-muted small">
-                {[
-                  checkboxStates.serviceTypes.comp && "COMP",
-                  checkboxStates.serviceTypes.ramp && "Ramp",
-                ]
-                  .filter(Boolean)
-                  .join(", ") || "None selected"}
-              </span>
-            )}
-          </button>
-        </div>
-        {serviceHeaderOpen && (
-          <div className="sgha-top-collapse__body d-flex justify-content-center align-items-center flex-column gap-2 px-3 pb-3">
-            <h6 className="mb-0">IATA Standard Ground Handling Agreement ANNEX A</h6>
-            <div className="d-flex gap-4">
-              <div className="d-flex align-items-center">
-                <Checkbox
-                  inputId="ingredient1"
-                  name="servic"
-                  value="Comp"
-                  checked={checkboxStates.serviceTypes.comp}
-                  disabled={lockServiceTypes}
-                  onChange={(e) => handleServiceTypeChange("comp", e.checked)}
-                />
-                <label htmlFor="ingredient1" className="ms-2">
-                  <b>COMP</b>
-                </label>
-              </div>
-
-              <div className="d-flex align-items-center">
-                <Checkbox
-                  inputId="ingredient2"
-                  name="servic"
-                  value="Ramp"
-                  checked={checkboxStates.serviceTypes.ramp}
-                  disabled={lockServiceTypes}
-                  onChange={(e) => handleServiceTypeChange("ramp", e.checked)}
-                />
-                <label htmlFor="ingredient2" className="ms-2">
-                  <b>Ramp</b>
-                </label>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
 
       {reviewBaseline && (
         <>
@@ -2216,6 +2192,7 @@ const Sgha_annexA = ({
             maxUnlockedIndex={annexAPager.maxUnlocked}
             docLabel="Annex A"
             layout="sidebar"
+            intro={serviceTypesIntro}
             onSelect={(index) => {
               annexAPager.goTo(index);
               setTimeout(

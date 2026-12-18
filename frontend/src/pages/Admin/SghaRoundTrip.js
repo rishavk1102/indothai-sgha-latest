@@ -19,6 +19,7 @@ import {
   WORKFLOW_SEVERITY,
 } from "../../utils/sghaWorkflow";
 import SghaChangeBadge, { sghaChangeStyle } from "../../components/SghaChangeBadge";
+import { EmployeePageHeader } from "../../components/EmployeePageChrome";
 
 const TABS = ["Draft", "Sent", "Reviewing", "ChangesSubmitted", "Completed", "Returned"];
 
@@ -332,15 +333,13 @@ const SghaRoundTrip = () => {
 
   return (
     <>
-      <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-        <div>
-          <h4 className="mb-1">SGHA round trips</h4>
-          <p className="text-muted mb-0">
-            Prepare an SGHA for a client, send it, and review what they change.
-          </p>
-        </div>
-        <Button label="Create SGHA" icon="pi pi-plus" severity="warning" onClick={() => setPickerOpen(true)} />
-      </div>
+      <EmployeePageHeader
+        title="SGHA round trips"
+        subtitle="Prepare an SGHA for a client, send it, and review what they change."
+        items={[{ label: "SGHA round trips" }]}
+        primaryLabel="Create SGHA"
+        onPrimary={() => setPickerOpen(true)}
+      />
 
       {notice && (
         <div className="alert alert-success d-flex justify-content-between align-items-center py-2">
@@ -350,6 +349,7 @@ const SghaRoundTrip = () => {
       )}
       {error && <div className="alert alert-danger py-2">{error}</div>}
 
+      <div className="page-panel">
       <ul className="nav nav-tabs mb-3">
         {TABS.map((status) => (
           <li className="nav-item" key={status}>
@@ -370,7 +370,10 @@ const SghaRoundTrip = () => {
       {loading ? (
         <p className="text-muted">Loading…</p>
       ) : !visible.length ? (
-        <p className="text-muted">Nothing here.</p>
+        <div className="empty-state">
+          <h6>No SGHAs in {WORKFLOW_LABELS[tab]}</h6>
+          <p>SGHAs move through these tabs as you send them and the client responds.</p>
+        </div>
       ) : (
         <Table responsive hover className="align-middle">
           <thead>
@@ -421,6 +424,7 @@ const SghaRoundTrip = () => {
           </tbody>
         </Table>
       )}
+      </div>
 
       <Dialog
         header="Create SGHA for a client"

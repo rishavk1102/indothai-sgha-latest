@@ -104,6 +104,7 @@ const Sgha_annexA = ({
   airportId = null,
   onSectionCursorChange = null,
   airports = [],
+  formData = null,
   reviewBaseline = null,
   lockServiceTypes = false,
 }) => {
@@ -162,22 +163,25 @@ const Sgha_annexA = ({
     }
   })();
 
-  // Default state structure - EMPTY by default
-  // Users must explicitly check items they want to include
-  // Items are only added to state when user interacts with checkboxes
-  const getDefaultState = () => ({
-    serviceTypes: {
-      comp: false,
-      ramp: false,
+  const getDefaultServiceTypes = (resolvedId) => {
+    const ing = String(formData?.[resolvedId]?.ingredient || "").toLowerCase();
+    return {
+      comp: ing === "comp",
+      ramp: ing === "ramp",
       cargo: false,
-    },
+    };
+  };
+
+  // Default state structure - autofills Ramp/COMP from Agreement details when present
+  const getDefaultState = (resolvedId = airportId) => ({
+    serviceTypes: getDefaultServiceTypes(resolvedId),
     // No section items by default - they are added when user checks them
   });
 
   // Initialize from per-airport Annex A state (falls back to legacy flat blob).
   const [checkboxStates, setCheckboxStates] = useState(() => {
+    let resolvedAirportId = airportId;
     try {
-      let resolvedAirportId = airportId;
       if (resolvedAirportId == null) {
         try {
           const draftRaw = sessionStorage.getItem("sgha_client_draft");
@@ -189,18 +193,19 @@ const Sgha_annexA = ({
         }
       }
       const sliced = sliceAnnexAAirportState(readAnnexAStates(), resolvedAirportId);
+      const fallbackTypes = getDefaultServiceTypes(resolvedAirportId);
       if (sliced && Object.keys(sliced).length) {
-        const serviceTypes = sliced.serviceTypes || {
-          ramp: false,
-          comp: false,
-          cargo: false,
-        };
+        const st = sliced.serviceTypes || {};
+        const serviceTypes =
+          st.ramp || st.comp
+            ? { comp: !!st.comp, ramp: !!st.ramp, cargo: false }
+            : fallbackTypes;
         return { ...sliced, serviceTypes };
       }
     } catch (error) {
       console.error("[Annex A] Error initializing from localStorage:", error);
     }
-    return getDefaultState();
+    return getDefaultState(resolvedAirportId);
   });
 
   // Client review: IndoThai's selections, and what the client changed from them.
@@ -516,10 +521,15 @@ const Sgha_annexA = ({
     try {
       if (airportId != null) {
         const sliced = activateAnnexAAirportState(airportId);
+        const st = sliced.serviceTypes || {};
+        const serviceTypes =
+          st.ramp || st.comp
+            ? { comp: !!st.comp, ramp: !!st.ramp, cargo: false }
+            : getDefaultServiceTypes(airportId);
         const loadedState = {
-          ...getDefaultState(),
+          ...getDefaultState(airportId),
           ...sliced,
-          serviceTypes: sliced.serviceTypes || getDefaultState().serviceTypes,
+          serviceTypes,
         };
         setCheckboxStates(loadedState);
         hasLoadedInitialState.current = true;
@@ -2134,7 +2144,6 @@ const Sgha_annexA = ({
                 {[
                   checkboxStates.serviceTypes.comp && "COMP",
                   checkboxStates.serviceTypes.ramp && "Ramp",
-                  checkboxStates.serviceTypes.cargo && "Cargo",
                 ]
                   .filter(Boolean)
                   .join(", ") || "None selected"}
@@ -2171,20 +2180,6 @@ const Sgha_annexA = ({
                 />
                 <label htmlFor="ingredient2" className="ms-2">
                   <b>Ramp</b>
-                </label>
-              </div>
-
-              <div className="d-flex align-items-center">
-                <Checkbox
-                  inputId="ingredient3"
-                  name="servic"
-                  value="Cargo"
-                  checked={checkboxStates.serviceTypes.cargo}
-                  disabled={lockServiceTypes}
-                  onChange={(e) => handleServiceTypeChange("cargo", e.checked)}
-                />
-                <label htmlFor="ingredient3" className="ms-2">
-                  <b>Cargo</b>
                 </label>
               </div>
             </div>

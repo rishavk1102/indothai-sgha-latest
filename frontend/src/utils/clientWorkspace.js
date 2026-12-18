@@ -43,22 +43,6 @@ const CLIENT_MENU_CORE = [
     pathExact: ["/dashboard/sgha_inbox"],
   },
   {
-    key: "newSgha",
-    path: CLIENT_ROUTES.newSgha,
-    name: "New SGHA",
-    icon_url: "FiFilePlus",
-    match: ["add new sgha", "new sgha"],
-    pathExact: ["/dashboard/home"],
-  },
-  {
-    key: "drafts",
-    path: CLIENT_ROUTES.drafts,
-    name: "Drafts",
-    icon_url: "FiSave",
-    match: ["sgha_drafts", "drafts", "client_drafts"],
-    pathExact: ["/dashboard/sgha_drafts"],
-  },
-  {
     key: "submissions",
     path: CLIENT_ROUTES.submissions,
     name: "My Submissions",

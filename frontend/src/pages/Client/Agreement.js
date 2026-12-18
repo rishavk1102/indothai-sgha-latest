@@ -1936,6 +1936,7 @@ const Agreement = () => {
                                       templateName={templateName}
                                       airportId={activeAirportId}
                                       airports={selectedCities}
+                                      formData={formData}
                                       onSectionCursorChange={refreshProgress}
                                       reviewBaseline={
                                         isReviewFlow

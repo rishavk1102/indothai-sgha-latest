@@ -228,14 +228,6 @@ const DynamicSectionsList = ({
                             />
                             <label className="ms-2"><b>Ramp</b></label>
                         </div>
-                        <div className="d-flex align-items-center">
-                            <Checkbox 
-                                checked={serviceTypes.cargo || false}
-                                onChange={(e) => onServiceTypeChange && onServiceTypeChange('cargo', e.checked)}
-                                disabled={!onServiceTypeChange}
-                            />
-                            <label className="ms-2"><b>Cargo</b></label>
-                        </div>
                     </div>
                 </div>
             )}

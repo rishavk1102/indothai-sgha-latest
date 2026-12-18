@@ -44,6 +44,7 @@ import {
   persistClientEditSession,
 } from "../../utils/clientWorkspace";
 import { getSocket } from "../../context/socket";
+import { WORKFLOW_ROUTES } from "../../utils/sghaWorkflow";
 import {
   buildDraftFromSubmissionRecord,
   canClientEditSubmission,
@@ -879,8 +880,8 @@ const Sgha_reportsummary = () => {
                       message="When you submit an agreement, it will show up here so you can check status, comments, and PDFs."
                       primaryLabel="Go to Home"
                       primaryTo={CLIENT_HOME}
-                      secondaryLabel="Start a new SGHA"
-                      secondaryTo={CLIENT_ROUTES.newSgha}
+                      secondaryLabel="Open Submission inbox"
+                      secondaryTo={WORKFLOW_ROUTES.clientInbox}
                     />
                   )}
                 </td>

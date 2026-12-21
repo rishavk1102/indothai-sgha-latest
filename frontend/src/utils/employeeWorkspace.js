@@ -140,7 +140,7 @@ const CATALOG = [
   {
     key: "sghaRoundTrip",
     path: "/dashboard/sgha_round_trip",
-    name: "SGHA round trips",
+    name: "SGHA Applications",
     icon_url: "FiSend",
     group: "agreements",
     always: true,

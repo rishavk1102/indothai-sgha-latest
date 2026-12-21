@@ -266,6 +266,7 @@ router.post("/send", employeeOnly, async (req, res) => {
         sent_by: { id: req.actor.id, name: req.actor.name },
         return_note: null,
         client_changes: null,
+        client_progress: null,
         accepted_as_sent: null,
       };
       let row = null;
@@ -310,6 +311,154 @@ router.post("/send", employeeOnly, async (req, res) => {
   } catch (error) {
     await transaction.rollback();
     return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/**
+ * Save the admin's work as Draft rows (one per airport) without sending.
+ * Body: same as /send plus batch_id from an earlier save. Airports dropped from
+ * the batch since the last save are removed if they were never sent.
+ */
+router.post("/draft", employeeOnly, async (req, res) => {
+  const { client_registration_id, agreement_year, note, review_by, airports, batch_id } = req.body || {};
+  const clientId = parseInt(client_registration_id, 10);
+  if (!Number.isFinite(clientId) || clientId <= 0) {
+    return res.status(400).json({ message: "Choose a client" });
+  }
+  if (!Array.isArray(airports) || !airports.length) {
+    return res.status(400).json({ message: "Add at least one airport" });
+  }
+  const client = await Client_Registration.findByPk(clientId);
+  if (!client) return res.status(404).json({ message: "Client not found" });
+
+  const transaction = await sequelize.transaction();
+  try {
+    const batchId = typeof batch_id === "string" && batch_id ? batch_id : crypto.randomUUID();
+    const patch = {
+      batch_id: batchId,
+      note: note || null,
+      review_by: review_by || null,
+      draft_saved_at: new Date().toISOString(),
+      draft_saved_by: { id: req.actor.id, name: req.actor.name },
+    };
+    const results = [];
+    for (const airport of airports) {
+      const selections =
+        airport?.checkbox_selections && typeof airport.checkbox_selections === "object"
+          ? airport.checkbox_selections
+          : {};
+      let row = null;
+      const existingId = parseInt(airport?.submission_id, 10);
+      if (Number.isFinite(existingId) && existingId > 0) {
+        row = await ClientAnnexASubmission.findByPk(existingId, { transaction });
+        if (!row || Number(row.client_registration_id) !== clientId || row.workflow_status !== "Draft") {
+          throw Object.assign(new Error("This SGHA is no longer a draft"), { status: 409 });
+        }
+        await row.update(
+          {
+            checkbox_selections: selections,
+            form_details: airport.form_details || row.form_details,
+            agreement_year: agreement_year || row.agreement_year,
+            workflow: { ...(row.workflow || {}), ...patch },
+          },
+          { transaction },
+        );
+      } else {
+        row = await ClientAnnexASubmission.create(
+          {
+            client_registration_id: clientId,
+            agreement_year: agreement_year || 2025,
+            checkbox_selections: selections,
+            form_details: airport.form_details || null,
+            status: "Pending",
+            workflow_status: "Draft",
+            workflow: withEvent(null, historyEntry(req, "drafted"), patch),
+          },
+          { transaction },
+        );
+      }
+      if (Array.isArray(airport.aircraft_options)) {
+        await saveAircraftOptions(row.submission_id, airport.aircraft_options, transaction);
+      }
+      results.push({
+        submission_id: row.submission_id,
+        airport_id: airport.form_details?.airport_id ?? null,
+      });
+    }
+
+    if (batch_id) {
+      const keep = new Set(results.map((r) => r.submission_id));
+      const stale = (
+        await ClientAnnexASubmission.findAll({
+          where: { client_registration_id: clientId, workflow_status: "Draft" },
+          transaction,
+        })
+      ).filter((r) => r.workflow?.batch_id === batchId && !r.workflow?.sent_at && !keep.has(r.submission_id));
+      for (const r of stale) {
+        await SubmissionVariables.destroy({ where: { submission_id: r.submission_id }, transaction });
+        await r.destroy({ transaction });
+      }
+    }
+
+    await transaction.commit();
+    return res.json({ message: "Draft saved", batch_id: batchId, data: results });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/** Discard a draft that was never sent to the client. */
+router.delete("/:id", employeeOnly, async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row || !requireStatus(row, res, ["Draft"])) {
+      await transaction.rollback();
+      return undefined;
+    }
+    if (row.workflow?.sent_at) {
+      await transaction.rollback();
+      return res.status(409).json({ message: "This SGHA was already sent; recalled drafts cannot be discarded" });
+    }
+    await SubmissionVariables.destroy({ where: { submission_id: row.submission_id }, transaction });
+    await SubmissionCustomClause.destroy({ where: { submission_id: row.submission_id }, transaction });
+    await row.destroy({ transaction });
+    await transaction.commit();
+    return res.json({ message: "Draft discarded" });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+/**
+ * Client autosave while reviewing. Kept apart from checkbox_selections so the
+ * admin's proposal stays intact until the client actually submits.
+ * Body: { checkbox_selections, aircraft_options }
+ */
+router.post("/:id/progress", clientOnly, async (req, res) => {
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row || !requireStatus(row, res, ["Sent", "Reviewing", "Returned"])) return undefined;
+    const { checkbox_selections, aircraft_options } = req.body || {};
+    if (!checkbox_selections || typeof checkbox_selections !== "object") {
+      return res.status(400).json({ message: "Annex A selections are required" });
+    }
+    const savedAt = new Date().toISOString();
+    await row.update({
+      workflow: {
+        ...(row.workflow || {}),
+        client_progress: {
+          checkbox_selections,
+          aircraft_options: Array.isArray(aircraft_options) ? aircraft_options : null,
+          saved_at: savedAt,
+        },
+      },
+    });
+    return res.json({ message: "Progress saved", saved_at: savedAt });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
 });
 
@@ -382,6 +531,7 @@ router.post("/:id/submit", clientOnly, async (req, res) => {
           historyEntry(req, acceptedAsSent ? "accepted_as_sent" : "submitted"),
           {
             client_changes: changes,
+            client_progress: null,
             accepted_as_sent: acceptedAsSent,
             client_submitted_at: new Date().toISOString(),
           },

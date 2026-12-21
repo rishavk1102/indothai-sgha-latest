@@ -1,7 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Card, Col, Row } from "react-bootstrap";
+import { Card, Col, Row, Table } from "react-bootstrap";
 import { Button } from "primereact/button";
 import { Tag } from "primereact/tag";
+import { DataTable } from "primereact/datatable";
+import { Column } from "primereact/column";
+import { InputText } from "primereact/inputtext";
+import { Dropdown } from "primereact/dropdown";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   ClientBreadcrumbs,
@@ -10,6 +14,7 @@ import {
   CLIENT_ROUTES,
 } from "../../components/ClientPageChrome";
 import { hasClientDraft } from "../../utils/clientWorkspace";
+import { generateSubmissionPDF } from "../../utils/generateSubmissionPDF";
 import {
   clientInboxTab,
   CLIENT_REVIEWABLE,
@@ -19,12 +24,12 @@ import {
   workflowApi,
   WORKFLOW_SEVERITY,
 } from "../../utils/sghaWorkflow";
-import SghaChangeBadge from "../../components/SghaChangeBadge";
+import SghaChangeBadge, { SectionChangeSummary } from "../../components/SghaChangeBadge";
 
 const TABS = [
   { id: "all", label: "All" },
   { id: "review", label: "To review" },
-  { id: "submitted", label: "Submitted" },
+  { id: "submitted", label: "Submitted changes" },
   { id: "completed", label: "Completed" },
 ];
 
@@ -38,10 +43,18 @@ const EVENT_LABELS = {
   completed: "Completed by IndoThai",
 };
 
+const ALL = "all";
+const HISTORY_PREVIEW = 5;
+
 const airportName = (row) => {
   const fd = row.form_details || {};
   const name = fd.airport_name || fd.airport_city || "Airport";
   return fd.airport_iata ? `${name} (${fd.airport_iata})` : name;
+};
+
+const airportCode = (row) => {
+  const fd = row.form_details || {};
+  return fd.airport_iata || fd.airport_city || "";
 };
 
 const formatDate = (value) => (value ? new Date(value).toLocaleDateString() : null);
@@ -61,6 +74,11 @@ const groupBatches = (rows) => {
   });
   return [...map.values()].map((batch) => {
     const first = batch.rows[0];
+    const updatedAt = batch.rows
+      .map((r) => r.updated_at || r.created_at)
+      .filter(Boolean)
+      .sort()
+      .pop();
     return {
       ...batch,
       note: first.workflow?.note,
@@ -70,6 +88,14 @@ const groupBatches = (rows) => {
       reviewable: batch.rows.filter((r) => CLIENT_REVIEWABLE.includes(r.workflow_status)),
       started: batch.rows.some((r) => r.workflow_status === "Reviewing"),
       year: first.agreement_year,
+      updatedAt: updatedAt || null,
+      searchText: [
+        `sgha ${first.agreement_year}`,
+        first.workflow?.note || "",
+        ...batch.rows.map(airportName),
+      ]
+        .join(" ")
+        .toLowerCase(),
     };
   });
 };
@@ -81,11 +107,42 @@ const SghaInbox = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [tab, setTab] = useState("all");
+  const [search, setSearch] = useState("");
+  const [yearFilter, setYearFilter] = useState(ALL);
   const [openBatchId, setOpenBatchId] = useState(null);
+  const [detailTab, setDetailTab] = useState("airports");
+  const [historyAirport, setHistoryAirport] = useState(ALL);
+  const [showAllHistory, setShowAllHistory] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [pdfBusyKey, setPdfBusyKey] = useState(null);
   const [notice, setNotice] = useState(
     location.state?.justSubmitted ? "Submitted. IndoThai will review your changes." : "",
   );
+
+  const renderPdf = async (targetRows, key, { openInNewTab }) => {
+    if (!targetRows?.length) return;
+    setPdfBusyKey(key);
+    setError("");
+    try {
+      for (const row of targetRows) {
+        const full = await workflowApi.get(row.submission_id);
+        await generateSubmissionPDF(full, {}, {}, { openInNewTab, hidePrices: false });
+      }
+    } catch (e) {
+      setError(e?.response?.data?.message || "Could not prepare the PDF. Please try again.");
+    } finally {
+      setPdfBusyKey(null);
+    }
+  };
+
+  const downloadPdfRows = (targetRows, key) =>
+    renderPdf(
+      (targetRows || []).filter((r) => clientInboxTab(r.workflow_status) === "completed"),
+      key,
+      { openInNewTab: false },
+    );
+
+  const viewRow = (row) => renderPdf([row], `view-${row.submission_id}`, { openInNewTab: true });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -104,15 +161,55 @@ const SghaInbox = () => {
   }, [load]);
 
   const batches = useMemo(() => groupBatches(rows), [rows]);
+  const batchById = useMemo(() => new Map(batches.map((b) => [b.id, b])), [batches]);
+  const listRows = useMemo(
+    () =>
+      rows.map((r) => ({
+        ...r,
+        batchId: r.workflow?.batch_id || `row-${r.submission_id}`,
+        tabId: clientInboxTab(r.workflow_status),
+        year: r.agreement_year,
+        reviewBy: r.workflow?.review_by || null,
+        updatedAt: r.updated_at || r.created_at || null,
+        note: r.workflow?.note || null,
+        returnNote: r.workflow_status === "Returned" ? r.workflow?.return_note : null,
+        searchText: [`sgha ${r.agreement_year}`, airportName(r), r.workflow?.note || ""]
+          .join(" ")
+          .toLowerCase(),
+      })),
+    [rows],
+  );
   const counts = useMemo(() => {
-    const out = { all: batches.length };
+    const out = { all: listRows.length };
     TABS.slice(1).forEach((t) => {
-      out[t.id] = batches.filter((b) => b.tabs.has(t.id)).length;
+      out[t.id] = listRows.filter((r) => r.tabId === t.id).length;
     });
     return out;
-  }, [batches]);
-  const visible = tab === "all" ? batches : batches.filter((b) => b.tabs.has(tab));
+  }, [listRows]);
+  const yearOptions = useMemo(
+    () =>
+      [...new Set(listRows.map((r) => r.year).filter(Boolean))]
+        .sort((a, b) => b - a)
+        .map((y) => ({ label: String(y), value: y })),
+    [listRows],
+  );
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return listRows.filter(
+      (r) =>
+        (tab === "all" || r.tabId === tab) &&
+        (yearFilter === ALL || r.year === yearFilter) &&
+        (!term || r.searchText.includes(term)),
+    );
+  }, [listRows, tab, yearFilter, search]);
   const openBatch = batches.find((b) => b.id === openBatchId) || null;
+
+  const openDetail = (batchId, initialTab = "airports") => {
+    setOpenBatchId(batchId);
+    setDetailTab(initialTab);
+    setHistoryAirport(ALL);
+    setShowAllHistory(false);
+  };
 
   const startReview = async (batch) => {
     const ids = batch.reviewable.map((r) => r.submission_id);
@@ -144,12 +241,13 @@ const SghaInbox = () => {
     }
   };
 
-  const reviewButton = (batch) =>
+  const reviewButton = (batch, size) =>
     batch.reviewable.length > 0 && (
       <Button
         label={batch.started ? "Continue review" : "Start review"}
         icon="pi pi-pencil"
         severity="warning"
+        size={size}
         loading={busyId === batch.id}
         onClick={() => startReview(batch)}
       />
@@ -163,25 +261,67 @@ const SghaInbox = () => {
   );
 
   if (openBatch) {
-    const history = openBatch.rows
+    const multiAirport = openBatch.rows.length > 1;
+    const allHistory = openBatch.rows
       .flatMap((row) =>
-        (row.workflow?.history || []).map((h) => ({ ...h, airport: airportName(row) })),
+        (row.workflow?.history || []).map((h) => ({
+          ...h,
+          airport: airportName(row),
+          airportId: row.submission_id,
+        })),
       )
       .filter((h) => h.event !== "opened")
       .sort((a, b) => String(b.at).localeCompare(String(a.at)));
+    const filteredHistory =
+      historyAirport === ALL ? allHistory : allHistory.filter((h) => h.airportId === historyAirport);
+    const history = showAllHistory ? filteredHistory : filteredHistory.slice(0, HISTORY_PREVIEW);
+    const historyAirportOptions = [
+      { label: "All airports", value: ALL },
+      ...openBatch.rows.map((r) => ({ label: airportName(r), value: r.submission_id })),
+    ];
+
+    const changedRows = openBatch.rows.filter((r) => {
+      const t = changeTotals(r.workflow?.client_changes);
+      return t.added + t.removed > 0;
+    });
+    const totalBatchChanges = changedRows.reduce((sum, r) => {
+      const t = changeTotals(r.workflow?.client_changes);
+      return sum + t.added + t.removed;
+    }, 0);
+
     return (
       <>
-        <Button
-          label="Back to all submissions"
-          icon="pi pi-arrow-left"
-          link
-          className="px-0 mb-2"
-          onClick={() => setOpenBatchId(null)}
-        />
-        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-          <h4 className="mb-0">SGHA {openBatch.year} from IndoThai</h4>
-          {reviewButton(openBatch)}
+        <div className="mb-2">
+          <Button
+            label="Back to all submissions"
+            icon="pi pi-arrow-left"
+            link
+            className="px-0"
+            onClick={() => setOpenBatchId(null)}
+          />
         </div>
+        <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div>
+            <h4 className="mb-1">SGHA {openBatch.year} from IndoThai</h4>
+            <div className="text-muted small">
+              {openBatch.rows.length} airport{multiAirport ? "s" : ""}
+              {openBatch.reviewBy ? ` · Review by ${formatDate(openBatch.reviewBy)}` : ""}
+            </div>
+          </div>
+          <div className="d-flex flex-wrap gap-2">
+            {openBatch.tabs.has("completed") && multiAirport && (
+              <Button
+                label="Download all PDFs"
+                icon={pdfBusyKey === `batch-${openBatch.id}` ? "pi pi-spin pi-spinner" : "pi pi-download"}
+                outlined
+                disabled={pdfBusyKey != null}
+                onClick={() => downloadPdfRows(openBatch.rows, `batch-${openBatch.id}`)}
+              />
+            )}
+            {reviewButton(openBatch)}
+          </div>
+        </div>
+        {error && <div className="alert alert-danger py-2">{error}</div>}
         {openBatch.returnNote && (
           <div className="alert alert-danger py-2">
             <strong>Returned by IndoThai:</strong> {openBatch.returnNote}
@@ -192,44 +332,238 @@ const SghaInbox = () => {
             <strong>Note from IndoThai:</strong> {openBatch.note}
           </div>
         )}
-        <Card className="mb-3">
-          <Card.Body>
-            <h6>Airports</h6>
-            {openBatch.rows.map((row) => {
-              const totals = changeTotals(row.workflow?.client_changes);
-              return (
-                <div key={row.submission_id} className="d-flex flex-wrap align-items-center gap-2 border-bottom py-2">
-                  <span className="flex-grow-1">{airportName(row)}</span>
-                  {row.workflow?.client_changes && (
-                    <SghaChangeBadge added={totals.added} removed={totals.removed} emptyLabel="No changes" />
-                  )}
-                  {statusTag(row)}
-                </div>
-              );
-            })}
-          </Card.Body>
-        </Card>
-        <Card>
-          <Card.Body>
-            <h6>History</h6>
-            {history.length ? (
-              <ul className="list-unstyled mb-0">
-                {history.map((h, i) => (
-                  <li key={`${h.at}-${i}`} className="py-1 small">
-                    <span className="text-muted">{new Date(h.at).toLocaleString()}</span> ·{" "}
-                    {EVENT_LABELS[h.event] || h.event} · {h.airport}
-                    {h.note ? ` — “${h.note}”` : ""}
-                  </li>
-                ))}
-              </ul>
+
+        <ul className="nav nav-tabs mb-3">
+          <li className="nav-item">
+            <button
+              type="button"
+              className={`nav-link ${detailTab === "airports" ? "active" : ""}`}
+              onClick={() => setDetailTab("airports")}
+            >
+              Airports <span className="badge text-bg-light">{openBatch.rows.length}</span>
+            </button>
+          </li>
+          <li className="nav-item">
+            <button
+              type="button"
+              className={`nav-link ${detailTab === "changes" ? "active" : ""}`}
+              onClick={() => setDetailTab("changes")}
+            >
+              Submitted changes <span className="badge text-bg-light">{totalBatchChanges}</span>
+            </button>
+          </li>
+          <li className="nav-item">
+            <button
+              type="button"
+              className={`nav-link ${detailTab === "history" ? "active" : ""}`}
+              onClick={() => setDetailTab("history")}
+            >
+              History <span className="badge text-bg-light">{allHistory.length}</span>
+            </button>
+          </li>
+        </ul>
+
+        {detailTab === "airports" && (
+          <div className="page-panel mb-4">
+            <Table responsive className="mb-0 align-middle client-inbox-airports">
+              <thead>
+                <tr>
+                  <th>Airport</th>
+                  <th>Status</th>
+                  <th>Your changes</th>
+                  <th className="text-end">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {openBatch.rows.map((row) => {
+                  const changes = row.workflow?.client_changes;
+                  const totals = changeTotals(changes);
+                  const hasRowChanges = totals.added + totals.removed > 0;
+                  const code = airportCode(row);
+                  return (
+                    <tr key={row.submission_id}>
+                      <td className="fw-semibold">{airportName(row)}</td>
+                      <td>{statusTag(row)}</td>
+                      <td>
+                        {hasRowChanges ? (
+                          <Button
+                            className="p-0 d-inline-flex align-items-center gap-2"
+                            text
+                            onClick={() => setDetailTab("changes")}
+                          >
+                            <SghaChangeBadge added={totals.added} removed={totals.removed} />
+                            <span className="small">View changes</span>
+                          </Button>
+                        ) : (
+                          <span className="text-muted small">{changes ? "No changes" : "—"}</span>
+                        )}
+                      </td>
+                      <td className="text-end text-nowrap">
+                        <div className="d-inline-flex align-items-center gap-2">
+                          <Button
+                            label={code ? `View ${code} SGHA` : "View SGHA"}
+                            icon={pdfBusyKey === `view-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-eye"}
+                            severity="warning"
+                            size="small"
+                            disabled={pdfBusyKey != null}
+                            onClick={() => viewRow(row)}
+                            tooltip="Opens the full agreement in a new tab"
+                            tooltipOptions={{ position: "top" }}
+                          />
+                          {clientInboxTab(row.workflow_status) === "completed" && (
+                            <Button
+                              icon={pdfBusyKey === `row-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-download"}
+                              size="small"
+                              outlined
+                              disabled={pdfBusyKey != null}
+                              onClick={() => downloadPdfRows([row], `row-${row.submission_id}`)}
+                              tooltip={`Download ${code || "this"} PDF`}
+                              tooltipOptions={{ position: "top" }}
+                              aria-label={`Download ${code || "this"} PDF`}
+                            />
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          </div>
+        )}
+
+        {detailTab === "changes" && (
+          <div className="d-flex flex-column gap-3 mb-4">
+            {changedRows.length === 0 ? (
+              <Card>
+                <Card.Body className="text-muted">
+                  No changes have been submitted for any airport in this SGHA.
+                </Card.Body>
+              </Card>
             ) : (
-              <p className="text-muted mb-0">No history yet.</p>
+              changedRows.map((row) => (
+                <Card key={row.submission_id}>
+                  <Card.Body>
+                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                      <div className="d-flex align-items-center gap-2">
+                        <span className="fw-semibold">{airportName(row)}</span>
+                        {statusTag(row)}
+                      </div>
+                      <Button
+                        label={airportCode(row) ? `View ${airportCode(row)} SGHA` : "View SGHA"}
+                        icon={pdfBusyKey === `view-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-eye"}
+                        size="small"
+                        outlined
+                        disabled={pdfBusyKey != null}
+                        onClick={() => viewRow(row)}
+                      />
+                    </div>
+                    <SectionChangeSummary changes={row.workflow?.client_changes} />
+                  </Card.Body>
+                </Card>
+              ))
             )}
-          </Card.Body>
-        </Card>
+          </div>
+        )}
+
+        {detailTab === "history" && (
+          <>
+            {multiAirport && (
+              <div className="d-flex justify-content-end mb-2">
+                <Dropdown
+                  value={historyAirport}
+                  options={historyAirportOptions}
+                  onChange={(e) => {
+                    setHistoryAirport(e.value);
+                    setShowAllHistory(false);
+                  }}
+                  valueTemplate={(opt) => (
+                    <span>
+                      <span className="text-muted">Airport:</span> {!opt || opt.value === ALL ? "All" : opt.label}
+                    </span>
+                  )}
+                  className={`filter-control ${historyAirport !== ALL ? "is-active" : ""}`}
+                  panelClassName="filter-dropdown-panel"
+                  appendTo="self"
+                  style={{ minWidth: 260 }}
+                  aria-label="Filter history by airport"
+                />
+              </div>
+            )}
+            <Card>
+              <Card.Body className="py-2">
+                {history.length ? (
+                  <ul className="list-unstyled mb-0">
+                    {history.map((h, i) => (
+                      <li
+                        key={`${h.at}-${i}`}
+                        className={`d-flex flex-wrap gap-3 py-2 small ${i < history.length - 1 ? "border-bottom" : ""}`}
+                      >
+                        <span className="text-muted text-nowrap" style={{ minWidth: 170 }}>
+                          {new Date(h.at).toLocaleString()}
+                        </span>
+                        <span className="fw-semibold" style={{ minWidth: 180 }}>
+                          {EVENT_LABELS[h.event] || h.event}
+                        </span>
+                        <span className="text-muted">
+                          {h.airport}
+                          {h.note ? ` — “${h.note}”` : ""}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted mb-0 py-2">No history yet.</p>
+                )}
+                {filteredHistory.length > HISTORY_PREVIEW && (
+                  <Button
+                    link
+                    className="px-0 pb-1 small"
+                    label={showAllHistory ? "Show fewer" : `Show all ${filteredHistory.length} events`}
+                    onClick={() => setShowAllHistory((v) => !v)}
+                  />
+                )}
+              </Card.Body>
+            </Card>
+          </>
+        )}
       </>
     );
   }
+
+  const actionsBody = (row) => {
+    const batch = batchById.get(row.batchId);
+    const isReviewable = CLIENT_REVIEWABLE.includes(row.workflow_status);
+    const defaultTab = row.workflow_status === "ChangesSubmitted" ? "changes" : "airports";
+    return (
+      <div className="d-flex justify-content-end align-items-center gap-2">
+        {isReviewable && batch && reviewButton(batch, "small")}
+        <Button
+          icon="pi pi-eye"
+          size="small"
+          outlined
+          onClick={() => openDetail(row.batchId, defaultTab)}
+          tooltip="Open details"
+          tooltipOptions={{ position: "top" }}
+          aria-label="Open details"
+        />
+        {row.tabId === "completed" && (
+          <Button
+            icon={pdfBusyKey === `row-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-download"}
+            size="small"
+            outlined
+            disabled={pdfBusyKey != null}
+            onClick={() => downloadPdfRows([row], `row-${row.submission_id}`)}
+            tooltip={`Download ${airportCode(row) || "SGHA"} PDF`}
+            tooltipOptions={{ position: "top" }}
+            aria-label={`Download ${airportCode(row) || "SGHA"} PDF`}
+          />
+        )}
+      </div>
+    );
+  };
+
+  const hasFilters = !!search.trim() || yearFilter !== ALL;
 
   return (
     <>
@@ -268,9 +602,48 @@ const SghaInbox = () => {
         ))}
       </ul>
 
-      {loading ? (
-        <p className="text-muted">Loading…</p>
-      ) : !visible.length ? (
+      <div className="page-toolbar page-toolbar--between mb-3">
+        <span className="filter-search">
+          <i className="pi pi-search" />
+          <InputText
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search airport, year or note"
+            className="filter-control"
+            aria-label="Search submissions"
+          />
+        </span>
+        <div className="page-toolbar__group">
+          <Dropdown
+            value={yearFilter}
+            options={[{ label: "All years", value: ALL }, ...yearOptions]}
+            onChange={(e) => setYearFilter(e.value)}
+            valueTemplate={(opt) => (
+              <span>
+                <span className="text-muted">Year:</span> {!opt || opt.value === ALL ? "All" : opt.label}
+              </span>
+            )}
+            className={`filter-control ${yearFilter !== ALL ? "is-active" : ""}`}
+            panelClassName="filter-dropdown-panel"
+                  appendTo="self"
+            aria-label="Filter by year"
+          />
+          {hasFilters && (
+            <Button
+              label="Clear filters"
+              icon="pi pi-times"
+              text
+              size="small"
+              onClick={() => {
+                setSearch("");
+                setYearFilter(ALL);
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      {!loading && !listRows.length ? (
         <ClientEmptyState
           icon="pi pi-inbox"
           title="Nothing here"
@@ -279,47 +652,70 @@ const SghaInbox = () => {
           primaryTo={CLIENT_HOME}
         />
       ) : (
-        <Row className="mx-0 g-3">
-          {visible.map((batch) => (
-            <Col md={12} lg={6} key={batch.id}>
-              <Card className="h-100">
-                <Card.Body>
-                  <div className="d-flex justify-content-between gap-2 mb-2">
-                    <h5 className="mb-0">SGHA {batch.year}</h5>
-                    {batch.reviewBy && (
-                      <small className="text-muted">Review by {formatDate(batch.reviewBy)}</small>
-                    )}
-                  </div>
-                  <div className="d-flex flex-column gap-1 mb-2">
-                    {batch.rows.map((row) => (
-                      <div key={row.submission_id} className="d-flex justify-content-between align-items-center gap-2">
-                        <span>{airportName(row)}</span>
-                        {statusTag(row)}
-                      </div>
-                    ))}
-                  </div>
-                  {batch.returnNote && (
-                    <p className="small text-danger mb-2">Returned by IndoThai: {batch.returnNote}</p>
-                  )}
-                  {batch.note && <p className="small text-muted mb-3">Note: {batch.note}</p>}
-                  <div className="d-flex flex-wrap gap-2">
-                    {reviewButton(batch)}
-                    <Button label="Open" icon="pi pi-eye" outlined onClick={() => setOpenBatchId(batch.id)} />
-                    {batch.tabs.has("completed") && (
-                      <Button
-                        label="My submissions"
-                        icon="pi pi-file-pdf"
-                        outlined
-                        severity="secondary"
-                        onClick={() => navigate(CLIENT_ROUTES.submissions)}
-                      />
-                    )}
-                  </div>
-                </Card.Body>
-              </Card>
-            </Col>
-          ))}
-        </Row>
+        <div className="page-panel">
+          <DataTable
+            value={visible}
+            dataKey="submission_id"
+            loading={loading}
+            paginator={visible.length > 10}
+            rows={10}
+            rowsPerPageOptions={[10, 25, 50]}
+            sortField="updatedAt"
+            sortOrder={-1}
+            removableSort
+            responsiveLayout="scroll"
+            className="p-datatable-sm client-inbox-table"
+            emptyMessage={hasFilters ? "No SGHAs match your search." : "No SGHAs in this tab."}
+            onRowClick={(e) => {
+              if (e.originalEvent.target.closest("button")) return;
+              const defaultTab = e.data.workflow_status === "ChangesSubmitted" ? "changes" : "airports";
+              openDetail(e.data.batchId, defaultTab);
+            }}
+          >
+            <Column
+              header="SGHA"
+              field="year"
+              sortable
+              body={(r) => (
+                <div>
+                  <div className="fw-semibold">SGHA {r.year}</div>
+                  {r.returnNote ? (
+                    <div className="small text-danger text-truncate" style={{ maxWidth: 240 }}>
+                      Returned: {r.returnNote}
+                    </div>
+                  ) : r.note ? (
+                    <div className="small text-muted text-truncate" style={{ maxWidth: 240 }}>
+                      {r.note}
+                    </div>
+                  ) : null}
+                </div>
+              )}
+            />
+            <Column header="Airport" body={(r) => airportName(r)} />
+            <Column header="Status" body={statusTag} />
+            <Column
+              header="Changes"
+              body={(r) => {
+                if (!r.workflow?.client_changes) return <span className="text-muted">—</span>;
+                const t = changeTotals(r.workflow.client_changes);
+                return <SghaChangeBadge added={t.added} removed={t.removed} emptyLabel="No changes" />;
+              }}
+            />
+            <Column
+              header="Review by"
+              field="reviewBy"
+              sortable
+              body={(r) => formatDate(r.reviewBy) || <span className="text-muted">—</span>}
+            />
+            <Column
+              header="Last updated"
+              field="updatedAt"
+              sortable
+              body={(r) => formatDate(r.updatedAt) || <span className="text-muted">—</span>}
+            />
+            <Column header="" body={actionsBody} style={{ minWidth: 120, whiteSpace: "nowrap" }} />
+          </DataTable>
+        </div>
       )}
     </>
   );

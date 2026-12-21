@@ -114,6 +114,10 @@ export function formDetailsToWizardDraft(formDetails, agreementYear) {
       fd.template_year != null ? String(fd.template_year) : String(agreementYear || ""),
     template_name: fd.template_name ?? null,
     value: fd.other_details || "",
+    parties_override:
+      fd.parties_override && typeof fd.parties_override === "object"
+        ? fd.parties_override
+        : null,
   };
 
   if (Array.isArray(fd.selected_aircraft_ids) && fd.selected_aircraft_ids.length) {

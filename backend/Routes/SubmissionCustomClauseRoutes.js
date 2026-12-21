@@ -120,9 +120,14 @@ router.patch(
         status,
         final_number,
         admin_body,
+        title,
         decline_reason,
         decided_by,
       } = req.body || {};
+
+      if (title !== undefined && !String(title || "").trim()) {
+        return res.status(400).json({ message: "The clause title cannot be empty" });
+      }
 
       const nextStatus = status ? String(status).toLowerCase() : null;
       if (nextStatus && !["pending", "approved", "declined", "withdrawn"].includes(nextStatus)) {
@@ -156,6 +161,13 @@ router.patch(
       }
       if (final_number !== undefined) patch.final_number = final_number || null;
       if (admin_body !== undefined) patch.admin_body = admin_body || null;
+      if (title !== undefined) patch.title = String(title).trim().slice(0, 500);
+      // Reopening a decided clause clears the old decision.
+      if (nextStatus === "pending") {
+        patch.decided_at = null;
+        patch.decided_by = null;
+        if (decline_reason === undefined) patch.decline_reason = null;
+      }
       if (decline_reason !== undefined) {
         patch.decline_reason = decline_reason || null;
       }

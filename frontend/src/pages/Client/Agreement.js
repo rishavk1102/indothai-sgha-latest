@@ -133,7 +133,7 @@ const Agreement = () => {
   })();
 
   const [selectedCities] = useState(initialDraft.selectedCities || []);
-  const [formData] = useState(initialDraft.formData || {});
+  const [formData, setFormData] = useState(initialDraft.formData || {});
   const [missingContext] = useState(!hasClientDraft({ selectedCities: initialDraft.selectedCities }));
   const isMultiAirport = selectedCities.length > 1;
   const [activeAirportId, setActiveAirportId] = useState(
@@ -242,6 +242,35 @@ const Agreement = () => {
     }
     upsertAirportAgreementProgress(activeAirportId, patch);
     refreshProgress();
+  };
+
+  /** Admin only: parties block overrides for this one SGHA (airport). */
+  const savePartiesOverride = (airportId, overrides) => {
+    if (airportId == null) return;
+    setFormData((prev) => {
+      const row = { ...(prev[airportId] || {}) };
+      if (overrides) row.parties_override = overrides;
+      else delete row.parties_override;
+      return { ...prev, [airportId]: row };
+    });
+  };
+
+  /** "Continue" from a review panel: close the panel and open the first unfinished document. */
+  const continueAirport = (airportId) => {
+    if (airportId == null) return;
+    setShowReview(false);
+    if (String(airportId) !== String(activeAirportId)) {
+      switchAirport(airportId);
+    } else {
+      const p = getAirportAgreementProgress(airportId);
+      const nextDoc = !p.main
+        ? DOC_MAIN
+        : hasAnnexA && !p.annexA
+          ? DOC_ANNEX_A
+          : DOC_ANNEX_B;
+      setActiveIndex(nextDoc);
+    }
+    setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
   };
 
   const switchAirport = (airportId) => {
@@ -1537,7 +1566,7 @@ const Agreement = () => {
                                             label="Continue"
                                             size="small"
                                             outlined
-                                            onClick={() => switchAirport(airport.airport_id)}
+                                            onClick={() => continueAirport(airport.airport_id)}
                                         />
                                     )}
                                 </div>
@@ -1666,7 +1695,7 @@ const Agreement = () => {
                                                         label="Continue"
                                                         size="small"
                                                         outlined
-                                                        onClick={() => switchAirport(airport.airport_id)}
+                                                        onClick={() => continueAirport(airport.airport_id)}
                                                     />
                                                 ) : (
                                                     <Button
@@ -1760,7 +1789,7 @@ const Agreement = () => {
                                                 label="Continue"
                                                 size="small"
                                                 outlined
-                                                onClick={() => switchAirport(airport.airport_id)}
+                                                onClick={() => continueAirport(airport.airport_id)}
                                             />
                                         )}
                                         {ready && !prog.submitted && (
@@ -1916,6 +1945,10 @@ const Agreement = () => {
                                       formData={formData}
                                       airportId={activeAirportId}
                                       onSectionCursorChange={refreshProgress}
+                                      canEditParties={isAdminFlow}
+                                      onPartiesChange={(overrides) =>
+                                        savePartiesOverride(activeAirport?.airport_id ?? activeAirportId, overrides)
+                                      }
                                     />
 
                                     </motion.div>

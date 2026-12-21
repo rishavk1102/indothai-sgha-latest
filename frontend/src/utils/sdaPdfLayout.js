@@ -1035,14 +1035,21 @@ export function resolveCoverModel(submission = {}, clientDetails = null, handlin
     submission.form_details && typeof submission.form_details === "object"
       ? submission.form_details
       : {};
+  // Admin edits made on this SGHA's Main Agreement screen win over every record.
+  const partiesOverride =
+    fd.parties_override && typeof fd.parties_override === "object"
+      ? fd.parties_override
+      : {};
 
   const carrierName =
+    filled(partiesOverride.carrier_name) ||
     filled(clientDetails?.name) ||
     filled(submission.client_name) ||
     filled(fd.company_name);
 
   // The agreement's own form wins over the client profile, as on the Main Agreement screen.
   const carrierOffice =
+    filled(partiesOverride.carrier_office) ||
     principalOffice(fd) ||
     principalOffice(clientDetails) ||
     joinAddress(fd, [
@@ -1062,10 +1069,12 @@ export function resolveCoverModel(submission = {}, clientDetails = null, handlin
       "country",
     ]);
 
-  const handlingName = filled(handlingCompany?.name);
+  const handlingName =
+    filled(partiesOverride.handling_name) || filled(handlingCompany?.name);
   const airportCity = filled(fd.airport_city);
   const airportCountry = filled(fd.airport_country) || (airportCity ? "IN" : "");
   const handlingOffice =
+    filled(partiesOverride.handling_office) ||
     (airportCity ? [airportCity, airportCountry].filter(Boolean).join(", ") : "") ||
     principalOffice(handlingCompany) ||
     joinAddress(handlingCompany, [

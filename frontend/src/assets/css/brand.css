@@ -137,6 +137,16 @@ body {
 .p-button {
   border-radius: 8px;
 }
+.p-button.p-button-icon-only {
+  justify-content: center;
+}
+.p-button.p-button-icon-only.p-button-sm {
+  width: 2.25rem;
+  min-width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  flex-shrink: 0;
+}
 .p-button.p-button-warning:not(.p-button-outlined):not(.p-button-text) {
   background: var(--it-orange);
   border-color: var(--it-orange);
@@ -304,4 +314,182 @@ body {
 }
 .submission-inbox-table thead th.col-actions {
   background: var(--it-head);
+}
+
+/* ---------- Filter controls: one height, one look ---------- */
+.filter-control.p-inputtext,
+.filter-control.p-dropdown {
+  height: 2.25rem;
+  font-size: 0.875rem;
+  border-radius: 8px;
+  border: 1px solid #d9d4e0;
+  background: #fff;
+  box-shadow: none;
+}
+.filter-control.p-dropdown {
+  position: relative;
+  align-items: center;
+  min-width: 160px;
+}
+.filter-control.p-dropdown .p-dropdown-label,
+.filter-control.p-dropdown .p-dropdown-label.p-inputtext {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 0.25rem 0 0.75rem;
+  font-size: 0.875rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.filter-control.p-dropdown .p-dropdown-trigger {
+  width: 2rem;
+  border: 0;
+  background: transparent;
+}
+.filter-control.p-dropdown .p-dropdown-panel {
+  width: 100%;
+  min-width: 100%;
+}
+.filter-control.p-dropdown .p-dropdown-item {
+  white-space: normal;
+}
+.filter-control.p-dropdown .p-dropdown-clear-icon {
+  right: 2.25rem;
+}
+.filter-control.p-dropdown.is-active {
+  border-color: var(--it-orange);
+  background: #fef7f0;
+}
+.filter-search {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 280px;
+}
+.filter-search > .pi {
+  position: absolute;
+  left: 0.75rem;
+  color: #6b7280;
+  font-size: 0.875rem;
+  pointer-events: none;
+}
+.filter-search > .p-inputtext {
+  width: 100%;
+  padding-left: 2.25rem;
+}
+.filter-dropdown-panel.p-dropdown-panel {
+  border: 1px solid var(--it-line);
+  border-radius: 8px;
+  margin-top: 4px;
+}
+.filter-dropdown-panel .p-dropdown-items {
+  padding: 4px 0;
+}
+.filter-dropdown-panel .p-dropdown-items .p-dropdown-item {
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+.filter-control.p-dropdown.p-focus,
+.filter-control.p-dropdown.p-dropdown-panel-visible {
+  border-color: var(--it-orange);
+  box-shadow: none;
+}
+.filter-dropdown-panel .p-dropdown-header {
+  padding: 0.5rem;
+  background: #fff;
+}
+.filter-dropdown-panel .p-dropdown-filter.p-inputtext {
+  height: 2.25rem;
+  font-size: 0.875rem;
+  border: 1px solid #d9d4e0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: none;
+}
+.filter-dropdown-panel .p-dropdown-filter.p-inputtext:focus {
+  border-color: var(--it-orange);
+}
+
+/* ---------- Client submission inbox ---------- */
+.client-inbox-table .p-button.p-button-sm,
+.client-inbox-airports .p-button.p-button-sm {
+  height: 2.25rem;
+  padding-top: 0;
+  padding-bottom: 0;
+  flex-shrink: 0;
+}
+.client-inbox-table .p-datatable-tbody > tr {
+  cursor: pointer;
+}
+.client-inbox-table .p-datatable-thead > tr > th {
+  background: var(--it-head);
+}
+
+/* ---------- Agreement copy bar & modal (redesign tour v2) ---------- */
+.sgha-copybar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  margin-top: 8px;
+  border: 1px solid var(--it-line);
+  background: #fff;
+  border-radius: 10px;
+  flex-wrap: wrap;
+}
+.sgha-copybar-lbl {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a8693;
+  margin-right: 4px;
+}
+.sgha-copy-banner {
+  background: #fef3c7;
+  color: #7a4c06;
+  border-radius: 8px;
+  padding: 8px 12px;
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.sgha-copy-sec {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #8a8693;
+  margin: 12px 0 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.sgha-copy-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border: 1px solid var(--it-line);
+  border-radius: 8px;
+  padding: 9px 12px;
+  width: 100%;
+  background: #fff;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.sgha-copy-row.is-on {
+  border-color: var(--it-orange);
+  background: #fef7f0;
+}
+.sgha-copy-warn {
+  margin-top: 12px;
+  background: #fef3c7;
+  color: #7a4c06;
+  border-radius: 8px;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
 }

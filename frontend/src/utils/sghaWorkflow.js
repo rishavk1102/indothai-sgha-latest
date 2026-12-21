@@ -67,6 +67,10 @@ export const workflowApi = {
   list: () => api.get("/api/sgha-workflow/list").then((r) => r.data?.data || []),
   get: (id) => api.get(`/api/sgha-workflow/${id}`).then((r) => r.data?.data),
   send: (body) => api.post("/api/sgha-workflow/send", body).then((r) => r.data),
+  saveDraft: (body) => api.post("/api/sgha-workflow/draft", body).then((r) => r.data),
+  discardDraft: (id) => api.delete(`/api/sgha-workflow/${id}`).then((r) => r.data),
+  saveProgress: (id, body) =>
+    api.post(`/api/sgha-workflow/${id}/progress`, body).then((r) => r.data),
   recall: (id) => api.post(`/api/sgha-workflow/${id}/recall`).then((r) => r.data),
   open: (id) => api.post(`/api/sgha-workflow/${id}/open`).then((r) => r.data),
   submit: (id, body) => api.post(`/api/sgha-workflow/${id}/submit`, body).then((r) => r.data),
@@ -236,9 +240,18 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
   let templateYear = null;
   let templateName = null;
 
+  // A client's autosaved review takes over from the proposal it is reviewing.
+  const selectionsOf = (record) =>
+    (mode === "review" && record.workflow?.client_progress?.checkbox_selections) ||
+    record.checkbox_selections;
+
   records.forEach((record) => {
+    const progress = mode === "review" ? record.workflow?.client_progress : null;
+    const variables = progress?.aircraft_options
+      ? { ...(record.variables || {}), aircraft_options: progress.aircraft_options }
+      : record.variables || {};
     let wizard = formDetailsToWizardDraft(record.form_details, record.agreement_year);
-    wizard = mergeAircraftVariableIntoDraft(wizard, record.variables || {});
+    wizard = mergeAircraftVariableIntoDraft(wizard, variables);
     const airport = wizard.selectedCities[0];
     const airportId = airport.airport_id;
     selectedCities.push(airport);
@@ -248,9 +261,9 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
 
     persistAnnexAAirportState(
       airportId,
-      nestedCheckboxSelectionsToAnnexAState(record.checkbox_selections),
+      nestedCheckboxSelectionsToAnnexAState(selectionsOf(record)),
     );
-    const aircraftIds = aircraftIdsFromOptions(record.variables?.aircraft_options);
+    const aircraftIds = aircraftIdsFromOptions(variables.aircraft_options);
     const other = formData[airportId];
     annexBByAirport[String(airportId)] = {
       selectedAircraftIds: aircraftIds,
@@ -275,7 +288,7 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
   if (firstId != null) {
     persistAnnexAAirportState(
       firstId,
-      nestedCheckboxSelectionsToAnnexAState(records[0].checkbox_selections),
+      nestedCheckboxSelectionsToAnnexAState(selectionsOf(records[0])),
     );
   }
 
@@ -286,7 +299,8 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     templateName,
     wizardStep: 2,
     stage: "agreement",
-    agreementIndex: 0,
+    // Clients start their review on Annex A (the data they are reviewing).
+    agreementIndex: mode === "review" ? 1 : 0,
     activeAirportId: firstId,
     annexBByAirport,
     editingSubmissionId: null,
@@ -297,6 +311,8 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     client,
     submissionsByAirport,
     baselineByAirport,
+    batchId: records[0]?.workflow?.batch_id || null,
+    reviewBy: records[0]?.workflow?.review_by || null,
     note: records[0]?.workflow?.note || null,
     returnNote: records[0]?.workflow?.return_note || null,
   });

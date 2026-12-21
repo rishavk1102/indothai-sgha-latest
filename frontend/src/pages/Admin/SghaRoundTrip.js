@@ -18,7 +18,7 @@ import {
   WORKFLOW_ROUTES,
   WORKFLOW_SEVERITY,
 } from "../../utils/sghaWorkflow";
-import SghaChangeBadge, { sghaChangeStyle } from "../../components/SghaChangeBadge";
+import SghaChangeBadge, { SectionChangeSummary } from "../../components/SghaChangeBadge";
 import { EmployeePageHeader } from "../../components/EmployeePageChrome";
 
 const TABS = ["Draft", "Sent", "Reviewing", "ChangesSubmitted", "Completed", "Returned"];
@@ -35,28 +35,6 @@ const changeTotals = (changes) => ({
   added: (changes?.annexA?.added?.length || 0) + (changes?.annexB?.added?.length || 0),
   removed: (changes?.annexA?.removed?.length || 0) + (changes?.annexB?.removed?.length || 0),
 });
-
-const ChangeList = ({ title, added = [], removed = [], label }) => {
-  if (!added.length && !removed.length) return null;
-  return (
-    <div className="mb-3">
-      <h6 className="mb-2">{title}</h6>
-      <div className="d-flex flex-column gap-2">
-        {added.map((item) => (
-          <div key={`a-${label(item)}`} className="d-flex gap-2 align-items-start" style={sghaChangeStyle("add")}>
-            <span className="flex-grow-1">{label(item)}</span>
-            <span className="badge rounded-pill text-bg-success">Added by client</span>
-          </div>
-        ))}
-        {removed.map((item) => (
-          <div key={`r-${label(item)}`} className="d-flex gap-2 align-items-start" style={sghaChangeStyle("rem")}>
-            <span className="flex-grow-1">{label(item)}</span>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
 
 const CustomClauses = ({ submissionId, onChanged }) => {
   const { userId } = useAuth();
@@ -142,8 +120,16 @@ const SghaRoundTrip = () => {
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState(location.state?.justSent ? "Sent to the client." : "");
-  const [tab, setTab] = useState(location.state?.justSent ? "Sent" : "ChangesSubmitted");
+  const [notice, setNotice] = useState(
+    location.state?.justSent
+      ? "Sent to the client."
+      : location.state?.draftSaved
+        ? "Draft saved. Continue it any time from the Draft tab."
+        : "",
+  );
+  const [tab, setTab] = useState(
+    location.state?.justSent ? "Sent" : location.state?.draftSaved ? "Draft" : "ChangesSubmitted",
+  );
   const [expanded, setExpanded] = useState(null);
   const [returnNotes, setReturnNotes] = useState({});
   const [busyId, setBusyId] = useState(null);
@@ -158,7 +144,7 @@ const SghaRoundTrip = () => {
       setRows(list);
       setClients(clientList);
     } catch (e) {
-      setError(e?.response?.data?.message || "Could not load SGHA round trips");
+      setError(e?.response?.data?.message || "Could not load SGHA applications");
     } finally {
       setLoading(false);
     }
@@ -244,7 +230,37 @@ const SghaRoundTrip = () => {
       );
     }
     if (status === "Draft") {
-      return <Button label="Edit and resend" size="small" severity="warning" loading={busy} onClick={() => editDraft(row)} />;
+      if (row.workflow?.sent_at) {
+        return <Button label="Edit and resend" size="small" severity="warning" loading={busy} onClick={() => editDraft(row)} />;
+      }
+      return (
+        <div className="d-inline-flex flex-nowrap align-items-center gap-2">
+          <Button
+            icon="pi pi-pencil"
+            size="small"
+            severity="warning"
+            tooltip="Continue draft"
+            tooltipOptions={{ position: "top" }}
+            aria-label="Continue draft"
+            loading={busy}
+            onClick={() => editDraft(row)}
+          />
+          <Button
+            icon="pi pi-trash"
+            size="small"
+            outlined
+            severity="danger"
+            tooltip="Discard draft"
+            tooltipOptions={{ position: "top" }}
+            aria-label="Discard draft"
+            disabled={busy}
+            onClick={() => {
+              if (!window.confirm("Discard this draft? This cannot be undone.")) return;
+              run(row, () => workflowApi.discardDraft(row.submission_id), "Draft discarded.");
+            }}
+          />
+        </div>
+      );
     }
     if (status === "ChangesSubmitted" || status === "Completed" || status === "Returned") {
       const open = expanded === row.submission_id;
@@ -271,20 +287,9 @@ const SghaRoundTrip = () => {
         {row.workflow?.accepted_as_sent || (!totals.added && !totals.removed) ? (
           <p className="mb-3">The client accepted this airport as IndoThai sent it.</p>
         ) : (
-          <>
-            <ChangeList
-              title="Annex A"
-              added={changes?.annexA?.added}
-              removed={changes?.annexA?.removed}
-              label={(c) => `${c.key} ${c.text || ""}`.trim()}
-            />
-            <ChangeList
-              title="Annex B aircraft"
-              added={changes?.annexB?.added}
-              removed={changes?.annexB?.removed}
-              label={(a) => a.label || a.id}
-            />
-          </>
+          <div className="mb-3">
+            <SectionChangeSummary changes={changes} />
+          </div>
         )}
         <CustomClauses submissionId={row.submission_id} onChanged={load} />
         {row.workflow?.return_note && (
@@ -334,9 +339,9 @@ const SghaRoundTrip = () => {
   return (
     <>
       <EmployeePageHeader
-        title="SGHA round trips"
+        title="SGHA Applications"
         subtitle="Prepare an SGHA for a client, send it, and review what they change."
-        items={[{ label: "SGHA round trips" }]}
+        items={[{ label: "SGHA Applications" }]}
         primaryLabel="Create SGHA"
         onPrimary={() => setPickerOpen(true)}
       />
@@ -411,7 +416,7 @@ const SghaRoundTrip = () => {
                     <td>{row.pending_custom_clauses ? `${row.pending_custom_clauses} pending` : "—"}</td>
                     <td>{formatDate(row.workflow?.review_by)}</td>
                     <td>{formatDate(row.updated_at)}</td>
-                    <td className="text-end">{rowActions(row)}</td>
+                    <td className="text-end text-nowrap">{rowActions(row)}</td>
                   </tr>
                   {expanded === row.submission_id && (
                     <tr>
@@ -450,7 +455,9 @@ const SghaRoundTrip = () => {
           onChange={(e) => setPickedClientId(e.value)}
           placeholder="Select a client"
           filter
-          className="w-100"
+          filterPlaceholder="Search clients"
+          className="filter-control w-100"
+          panelClassName="filter-dropdown-panel"
         />
       </Dialog>
     </>

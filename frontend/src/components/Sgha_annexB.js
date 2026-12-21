@@ -2601,7 +2601,7 @@ const Sgha_annexB = ({
           </ul>
         </div>
       )}
-      {showCopyTools && (
+      {false && showCopyTools && (
         <div className="d-flex flex-wrap gap-2 mb-2">
           <Button
             label="Copy to other airports"

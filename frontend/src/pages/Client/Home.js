@@ -768,7 +768,7 @@ const Home = () => {
         <Col md={12} lg={8}>
           <ClientBreadcrumbs
             backTo={homeRoute}
-            backLabel={isAdminFlow ? "SGHA round trips" : "Home"}
+            backLabel={isAdminFlow ? "SGHA Applications" : "Home"}
             items={[{ label: isAdminFlow ? "Create SGHA" : "New SGHA" }]}
           />
         </Col>
@@ -965,7 +965,7 @@ const Home = () => {
                 severity="secondary"
                 outlined
                 onClick={() => navigate(homeRoute)}
-                label={isAdminFlow ? "Back to SGHA round trips" : "Back to Home"}
+                label={isAdminFlow ? "Back to SGHA Applications" : "Back to Home"}
                 icon="pi pi-arrow-left"
                 className="py-2 px-4"
                 style={{ width: "fit-content" }}

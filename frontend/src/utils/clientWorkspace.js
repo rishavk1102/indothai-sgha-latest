@@ -42,13 +42,6 @@ const CLIENT_MENU_CORE = [
     match: ["sgha_inbox"],
     pathExact: ["/dashboard/sgha_inbox"],
   },
-  {
-    key: "submissions",
-    path: CLIENT_ROUTES.submissions,
-    name: "My Submissions",
-    icon_url: "FiInbox",
-    match: ["reportsummary", "report summary", "my submissions"],
-  },
 ];
 
 const CLIENT_MENU_AGREEMENTS = {

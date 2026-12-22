@@ -2088,7 +2088,7 @@ export const generateSubmissionPDF = async (
         yPos = drawSectionHeading(doc, yPos, "Custom clauses (approved)");
         approved.forEach((c) => {
           const num = c.final_number || c.client_temp_code || "";
-          const title = c.title || "";
+          const title = c.admin_title || c.title || "";
           const body = c.admin_body || c.body || "";
           doc.setFont("helvetica", "bold");
           doc.setFontSize(10);

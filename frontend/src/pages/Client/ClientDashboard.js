@@ -4,8 +4,6 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "primereact/button";
 import { Carousel } from "primereact/carousel";
 import Marquee from "react-fast-marquee";
-import api from "../../api/axios";
-import { useAuth } from "../../context/AuthContext";
 import ClientCatalogSections from "../../components/ClientCatalogSections";
 import { CLIENT_ROUTES } from "../../utils/clientWorkspace";
 import { CLIENT_REVIEWABLE, WORKFLOW_ROUTES, workflowApi } from "../../utils/sghaWorkflow";
@@ -60,9 +58,7 @@ const MARKETING_AIRPORTS = [
 
 const ClientDashboard = () => {
   const navigate = useNavigate();
-  const { userId } = useAuth();
   const [toReview, setToReview] = useState(null);
-  const [submissionTotal, setSubmissionTotal] = useState(null);
   const [chunkedItems, setChunkedItems] = useState([]);
 
   useEffect(() => {
@@ -81,35 +77,6 @@ const ClientDashboard = () => {
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    if (!userId) return;
-
-    const fetchCounts = async () => {
-      try {
-        const response = await api.get("/api/client/annex-a-submissions-list", {
-          params: {
-            status: "Pending",
-            sortBy: "DESC",
-            limit: 1,
-            client_registration_id: userId,
-          },
-        });
-        const counts = response.data?.counts;
-        if (counts && typeof counts === "object") {
-          const total = Object.values(counts).reduce(
-            (sum, value) => sum + (Number(value) || 0),
-            0,
-          );
-          setSubmissionTotal(total);
-        }
-      } catch (error) {
-        setSubmissionTotal(null);
-      }
-    };
-
-    fetchCounts();
-  }, [userId]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -169,7 +136,7 @@ const ClientDashboard = () => {
       </div>
 
       <Row className="mx-0 g-3">
-        <Col md={12} lg={6} className="mb-3">
+        <Col md={12} className="mb-3">
           <Card className="client-hub-card">
             <Card.Body>
               <span className="client-hub-icon">
@@ -188,30 +155,6 @@ const ClientDashboard = () => {
                 className="py-2"
                 severity="warning"
                 onClick={() => navigate(WORKFLOW_ROUTES.clientInbox)}
-              />
-            </Card.Body>
-          </Card>
-        </Col>
-
-        <Col md={12} lg={6} className="mb-3">
-          <Card className="client-hub-card">
-            <Card.Body>
-              <span className="client-hub-icon">
-                <i className="pi pi-inbox" />
-              </span>
-              <h5>My submissions</h5>
-              <p>
-                {submissionTotal
-                  ? `${submissionTotal} submitted. Check status, comments, and PDFs.`
-                  : "Check status, comments, and PDFs."}
-              </p>
-              <Button
-                label="View submissions"
-                icon="pi pi-arrow-right"
-                iconPos="right"
-                className="py-2"
-                severity="warning"
-                onClick={() => navigate(CLIENT_ROUTES.submissions)}
               />
             </Card.Body>
           </Card>

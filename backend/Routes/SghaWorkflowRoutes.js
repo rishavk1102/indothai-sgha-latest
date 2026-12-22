@@ -9,6 +9,12 @@ const Client_Registration = require("../Models/Client_Registration");
 const ClientAnnexASubmission = require("../NewModels/ClientAnnexASubmission");
 const SubmissionVariables = require("../NewModels/SubmissionVariables");
 const SubmissionCustomClause = require("../NewModels/SubmissionCustomClause");
+const {
+  effectiveClauseTitle,
+  nextIndoThaiTempCode,
+  normalizeClausePart,
+  syncIndoThaiClauses,
+} = require("../services/customClauseWorkflow");
 
 /**
  * Admin-sent SGHA round trip.
@@ -170,7 +176,7 @@ router.get("/list", async (req, res) => {
 
     const ids = rows.map((r) => r.submission_id);
     const clientIds = [...new Set(rows.map((r) => r.client_registration_id))];
-    const [clients, pending] = await Promise.all([
+    const [clients, clauseRows] = await Promise.all([
       clientIds.length
         ? Client_Registration.findAll({
             where: { client_registration_id: clientIds },
@@ -180,18 +186,21 @@ router.get("/list", async (req, res) => {
         : [],
       ids.length
         ? SubmissionCustomClause.findAll({
-            where: { submission_id: ids, status: "pending" },
-            attributes: [
-              "submission_id",
-              [sequelize.fn("COUNT", sequelize.col("clause_id")), "count"],
-            ],
-            group: ["submission_id"],
+            where: { submission_id: ids, status: { [Op.ne]: "withdrawn" } },
+            attributes: ["submission_id", "status"],
             raw: true,
           })
         : [],
     ]);
     const clientName = new Map(clients.map((c) => [c.client_registration_id, c.name]));
-    const pendingBy = new Map(pending.map((p) => [p.submission_id, Number(p.count)]));
+    const totalBy = new Map();
+    const pendingBy = new Map();
+    (clauseRows || []).forEach((c) => {
+      totalBy.set(c.submission_id, (totalBy.get(c.submission_id) || 0) + 1);
+      if (c.status === "pending") {
+        pendingBy.set(c.submission_id, (pendingBy.get(c.submission_id) || 0) + 1);
+      }
+    });
 
     const data = rows.map((row) => {
       const json = row.toJSON();
@@ -201,6 +210,7 @@ router.get("/list", async (req, res) => {
         workflow,
         client_name: clientName.get(json.client_registration_id) || null,
         pending_custom_clauses: pendingBy.get(json.submission_id) || 0,
+        custom_clauses_total: totalBy.get(json.submission_id) || 0,
       };
     });
     return res.json({ data });
@@ -266,6 +276,7 @@ router.post("/send", employeeOnly, async (req, res) => {
         sent_by: { id: req.actor.id, name: req.actor.name },
         return_note: null,
         client_changes: null,
+        client_progress: null,
         accepted_as_sent: null,
       };
       let row = null;
@@ -300,6 +311,14 @@ router.post("/send", employeeOnly, async (req, res) => {
         );
       }
       await saveAircraftOptions(row.submission_id, baseline.aircraft_options, transaction);
+      if (Array.isArray(airport.clauses)) {
+        await syncIndoThaiClauses({
+          submissionId: row.submission_id,
+          clauses: airport.clauses,
+          transaction,
+          actorId: req.actor.id,
+        });
+      }
       results.push({
         submission_id: row.submission_id,
         airport_id: airport.form_details?.airport_id ?? null,
@@ -310,6 +329,162 @@ router.post("/send", employeeOnly, async (req, res) => {
   } catch (error) {
     await transaction.rollback();
     return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/**
+ * Save the admin's work as Draft rows (one per airport) without sending.
+ * Body: same as /send plus batch_id from an earlier save. Airports dropped from
+ * the batch since the last save are removed if they were never sent.
+ */
+router.post("/draft", employeeOnly, async (req, res) => {
+  const { client_registration_id, agreement_year, note, review_by, airports, batch_id } = req.body || {};
+  const clientId = parseInt(client_registration_id, 10);
+  if (!Number.isFinite(clientId) || clientId <= 0) {
+    return res.status(400).json({ message: "Choose a client" });
+  }
+  if (!Array.isArray(airports) || !airports.length) {
+    return res.status(400).json({ message: "Add at least one airport" });
+  }
+  const client = await Client_Registration.findByPk(clientId);
+  if (!client) return res.status(404).json({ message: "Client not found" });
+
+  const transaction = await sequelize.transaction();
+  try {
+    const batchId = typeof batch_id === "string" && batch_id ? batch_id : crypto.randomUUID();
+    const patch = {
+      batch_id: batchId,
+      note: note || null,
+      review_by: review_by || null,
+      draft_saved_at: new Date().toISOString(),
+      draft_saved_by: { id: req.actor.id, name: req.actor.name },
+    };
+    const results = [];
+    for (const airport of airports) {
+      const selections =
+        airport?.checkbox_selections && typeof airport.checkbox_selections === "object"
+          ? airport.checkbox_selections
+          : {};
+      let row = null;
+      const existingId = parseInt(airport?.submission_id, 10);
+      if (Number.isFinite(existingId) && existingId > 0) {
+        row = await ClientAnnexASubmission.findByPk(existingId, { transaction });
+        if (!row || Number(row.client_registration_id) !== clientId || row.workflow_status !== "Draft") {
+          throw Object.assign(new Error("This SGHA is no longer a draft"), { status: 409 });
+        }
+        await row.update(
+          {
+            checkbox_selections: selections,
+            form_details: airport.form_details || row.form_details,
+            agreement_year: agreement_year || row.agreement_year,
+            workflow: { ...(row.workflow || {}), ...patch },
+          },
+          { transaction },
+        );
+      } else {
+        row = await ClientAnnexASubmission.create(
+          {
+            client_registration_id: clientId,
+            agreement_year: agreement_year || 2025,
+            checkbox_selections: selections,
+            form_details: airport.form_details || null,
+            status: "Pending",
+            workflow_status: "Draft",
+            workflow: withEvent(null, historyEntry(req, "drafted"), patch),
+          },
+          { transaction },
+        );
+      }
+      if (Array.isArray(airport.aircraft_options)) {
+        await saveAircraftOptions(row.submission_id, airport.aircraft_options, transaction);
+      }
+      if (Array.isArray(airport.clauses)) {
+        await syncIndoThaiClauses({
+          submissionId: row.submission_id,
+          clauses: airport.clauses,
+          transaction,
+          actorId: req.actor.id,
+        });
+      }
+      results.push({
+        submission_id: row.submission_id,
+        airport_id: airport.form_details?.airport_id ?? null,
+      });
+    }
+
+    if (batch_id) {
+      const keep = new Set(results.map((r) => r.submission_id));
+      const stale = (
+        await ClientAnnexASubmission.findAll({
+          where: { client_registration_id: clientId, workflow_status: "Draft" },
+          transaction,
+        })
+      ).filter((r) => r.workflow?.batch_id === batchId && !r.workflow?.sent_at && !keep.has(r.submission_id));
+      for (const r of stale) {
+        await SubmissionVariables.destroy({ where: { submission_id: r.submission_id }, transaction });
+        await r.destroy({ transaction });
+      }
+    }
+
+    await transaction.commit();
+    return res.json({ message: "Draft saved", batch_id: batchId, data: results });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/** Discard a draft that was never sent to the client. */
+router.delete("/:id", employeeOnly, async (req, res) => {
+  const transaction = await sequelize.transaction();
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row || !requireStatus(row, res, ["Draft"])) {
+      await transaction.rollback();
+      return undefined;
+    }
+    if (row.workflow?.sent_at) {
+      await transaction.rollback();
+      return res.status(409).json({ message: "This SGHA was already sent; recalled drafts cannot be discarded" });
+    }
+    await SubmissionVariables.destroy({ where: { submission_id: row.submission_id }, transaction });
+    await SubmissionCustomClause.destroy({ where: { submission_id: row.submission_id }, transaction });
+    await row.destroy({ transaction });
+    await transaction.commit();
+    return res.json({ message: "Draft discarded" });
+  } catch (error) {
+    await transaction.rollback();
+    return res.status(500).json({ message: error.message });
+  }
+});
+
+/**
+ * Client autosave while reviewing. Kept apart from checkbox_selections so the
+ * admin's proposal stays intact until the client actually submits.
+ * Body: { checkbox_selections, aircraft_options }
+ */
+router.post("/:id/progress", clientOnly, async (req, res) => {
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row || !requireStatus(row, res, ["Sent", "Reviewing", "Returned"])) return undefined;
+    const { checkbox_selections, aircraft_options } = req.body || {};
+    if (!checkbox_selections || typeof checkbox_selections !== "object") {
+      return res.status(400).json({ message: "Annex A selections are required" });
+    }
+    const savedAt = new Date().toISOString();
+    await row.update({
+      workflow: {
+        ...(row.workflow || {}),
+        client_progress: {
+          checkbox_selections,
+          aircraft_options: Array.isArray(aircraft_options) ? aircraft_options : null,
+          saved_at: savedAt,
+        },
+      },
+    });
+    return res.json({ message: "Progress saved", saved_at: savedAt });
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
   }
 });
 
@@ -382,6 +557,7 @@ router.post("/:id/submit", clientOnly, async (req, res) => {
           historyEntry(req, acceptedAsSent ? "accepted_as_sent" : "submitted"),
           {
             client_changes: changes,
+            client_progress: null,
             accepted_as_sent: acceptedAsSent,
             client_submitted_at: new Date().toISOString(),
           },
@@ -437,6 +613,251 @@ router.post("/:id/return", employeeOnly, async (req, res) => {
     return res.json({ message: "Returned to client", data: row });
   } catch (error) {
     return res.status(500).json({ message: error.message });
+  }
+});
+
+/* ------------------------- Custom clauses ------------------------- */
+
+/** Add an IndoThai-authored custom clause after the SGHA exists. */
+router.post("/:id/custom-clauses", employeeOnly, async (req, res) => {
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row) return undefined;
+
+    const part = normalizeClausePart(req.body?.part);
+    const title = String(req.body?.title || "").trim().slice(0, 500);
+    const body = String(req.body?.body || "").trim();
+    const finalNumber = String(
+      req.body?.final_number ?? req.body?.finalNumber ?? "",
+    )
+      .trim()
+      .slice(0, 64);
+    const anchor = req.body?.anchor_section_key ?? req.body?.anchorSectionKey ?? null;
+
+    if (!part) return res.status(400).json({ message: "Choose a valid clause part" });
+    if (!title) return res.status(400).json({ message: "The clause title is required" });
+    if (!body) return res.status(400).json({ message: "The clause text is required" });
+    if (!finalNumber) {
+      return res.status(400).json({ message: "The clause number is required" });
+    }
+
+    const tempCode = await nextIndoThaiTempCode(row.submission_id);
+    const clause = await SubmissionCustomClause.create({
+      submission_id: row.submission_id,
+      part,
+      anchor_section_key: anchor ? String(anchor).slice(0, 64) : null,
+      title,
+      body,
+      client_temp_code: tempCode,
+      source: "indothai",
+      status: "approved",
+      final_number: finalNumber,
+      admin_title: null,
+      admin_body: null,
+      decline_reason: null,
+      decided_by: req.actor.id,
+      decided_at: new Date(),
+    });
+
+    await row.update({
+      workflow: withEvent(
+        row.workflow,
+        historyEntry(req, "custom_clause_added", {
+          clause_id: clause.clause_id,
+          note: `Added clause ${finalNumber} · ${title}`,
+        }),
+      ),
+    });
+
+    return res.status(201).json({ message: "Clause added", data: clause });
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/**
+ * Edit/decide a custom clause. Client wording stays in title/body; IndoThai
+ * edits are stored in admin_title/admin_body so the original is always kept.
+ */
+router.patch("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => {
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row) return undefined;
+    const clauseId = parseInt(req.params.clauseId, 10);
+    if (!Number.isFinite(clauseId) || clauseId <= 0) {
+      return res.status(400).json({ message: "Invalid clause id" });
+    }
+    const clause = await SubmissionCustomClause.findOne({
+      where: { clause_id: clauseId, submission_id: row.submission_id },
+    });
+    if (!clause) return res.status(404).json({ message: "Clause not found" });
+
+    const body = req.body || {};
+    const nextStatus = body.status ? String(body.status).toLowerCase() : null;
+    if (
+      nextStatus &&
+      !["pending", "approved", "declined", "withdrawn"].includes(nextStatus)
+    ) {
+      return res.status(400).json({ message: "Invalid status" });
+    }
+
+    const isIndoThai = clause.source === "indothai";
+    const patch = { updated_at: new Date() };
+    let edited = false;
+    let numberChanged = false;
+
+    if (body.title !== undefined) {
+      const nextTitle = String(body.title || "").trim().slice(0, 500);
+      if (!nextTitle) {
+        return res.status(400).json({ message: "The clause title cannot be empty" });
+      }
+      if (isIndoThai) {
+        if (nextTitle !== String(clause.title || "").trim()) edited = true;
+        patch.title = nextTitle;
+      } else {
+        const original = String(clause.title || "").trim();
+        const stored = nextTitle === original ? null : nextTitle;
+        if (stored !== (clause.admin_title || null)) edited = true;
+        patch.admin_title = stored;
+      }
+    }
+
+    const rawBody =
+      body.body !== undefined
+        ? body.body
+        : body.admin_body !== undefined
+          ? body.admin_body
+          : undefined;
+    if (rawBody !== undefined) {
+      const nextText = String(rawBody || "").trim();
+      if (!nextText) {
+        return res.status(400).json({ message: "The clause text cannot be empty" });
+      }
+      if (isIndoThai) {
+        if (nextText !== String(clause.body || "").trim()) edited = true;
+        patch.body = nextText;
+      } else {
+        const original = String(clause.body || "").trim();
+        const stored = nextText === original ? null : nextText;
+        if (stored !== (clause.admin_body || null)) edited = true;
+        patch.admin_body = stored;
+      }
+    }
+
+    if (body.final_number !== undefined) {
+      const nextNumber = String(body.final_number || "").trim().slice(0, 64);
+      numberChanged = nextNumber !== String(clause.final_number || "").trim();
+      patch.final_number = nextNumber || null;
+    }
+
+    const resultingStatus = nextStatus || clause.status;
+    const resultingNumber =
+      patch.final_number !== undefined ? patch.final_number : clause.final_number;
+
+    if (resultingStatus === "approved" && !String(resultingNumber || "").trim()) {
+      return res.status(400).json({
+        message: "final_number is required when approving",
+      });
+    }
+
+    if (nextStatus) {
+      patch.status = nextStatus;
+      if (nextStatus === "approved") {
+        patch.decided_at = new Date();
+        patch.decided_by = req.actor.id;
+        patch.decline_reason = null;
+      } else if (nextStatus === "declined") {
+        const reason =
+          body.decline_reason !== undefined
+            ? String(body.decline_reason || "").trim()
+            : String(clause.decline_reason || "").trim();
+        if (!reason) {
+          return res.status(400).json({
+            message: "decline_reason is required when declining",
+          });
+        }
+        patch.decline_reason = reason;
+        patch.decided_at = new Date();
+        patch.decided_by = req.actor.id;
+      } else if (nextStatus === "pending") {
+        // Reopening a declined (or otherwise decided) clause clears the decision.
+        patch.decided_at = null;
+        patch.decided_by = null;
+        patch.decline_reason = null;
+      }
+    }
+
+    if (nextStatus === "declined" && patch.decline_reason === undefined) {
+      patch.decline_reason = String(clause.decline_reason || "").trim() || null;
+    }
+
+    await clause.update(patch);
+
+    let event = "custom_clause_updated";
+    let note = `Updated clause ${effectiveClauseTitle(clause)}`;
+    if (nextStatus === "approved") {
+      event = "custom_clause_approved";
+      note = `${edited ? "Approved with edits" : "Approved"} clause ${
+        patch.final_number || clause.final_number || ""
+      } · ${effectiveClauseTitle(clause)}`.trim();
+    } else if (nextStatus === "declined") {
+      event = "custom_clause_declined";
+      note = `Declined clause ${effectiveClauseTitle(clause)}`;
+    } else if (nextStatus === "pending") {
+      event = "custom_clause_reopened";
+      note = `Reopened clause ${effectiveClauseTitle(clause)}`;
+    } else if (edited || numberChanged) {
+      note = `Edited clause ${effectiveClauseTitle(clause)}`;
+    }
+
+    await row.update({
+      workflow: withEvent(
+        row.workflow,
+        historyEntry(req, event, {
+          clause_id: clause.clause_id,
+          note,
+        }),
+      ),
+    });
+
+    return res.status(200).json({ message: "Clause updated", data: clause });
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: error.message });
+  }
+});
+
+/** Soft-delete a custom clause added by mistake. */
+router.delete("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => {
+  try {
+    const row = await loadSubmission(req, res);
+    if (!row) return undefined;
+    const clauseId = parseInt(req.params.clauseId, 10);
+    if (!Number.isFinite(clauseId) || clauseId <= 0) {
+      return res.status(400).json({ message: "Invalid clause id" });
+    }
+    const clause = await SubmissionCustomClause.findOne({
+      where: { clause_id: clauseId, submission_id: row.submission_id },
+    });
+    if (!clause) return res.status(404).json({ message: "Clause not found" });
+
+    if (clause.status !== "withdrawn") {
+      await clause.update({ status: "withdrawn", updated_at: new Date() });
+      await row.update({
+        workflow: withEvent(
+          row.workflow,
+          historyEntry(req, "custom_clause_deleted", {
+            clause_id: clause.clause_id,
+            note: `Deleted clause ${
+              clause.final_number ? `${clause.final_number} · ` : ""
+            }${effectiveClauseTitle(clause)}`,
+          }),
+        ),
+      });
+    }
+
+    return res.status(200).json({ message: "Clause deleted", data: clause });
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: error.message });
   }
 });
 

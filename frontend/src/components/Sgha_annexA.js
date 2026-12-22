@@ -107,6 +107,7 @@ const Sgha_annexA = ({
   formData = null,
   reviewBaseline = null,
   lockServiceTypes = false,
+  hideIntro = false,
 }) => {
   const { showDialog, messageDialog } = useAppMessageDialog();
   const [visibleRight, setVisibleRight] = useState(false);
@@ -2093,7 +2094,7 @@ const Sgha_annexA = ({
           />
         </div>
       )}
-      {showCopyTools && (
+      {false && showCopyTools && (
         <div className="d-flex flex-wrap gap-2 mb-2">
           <Button
             label="Copy to other airports"
@@ -2192,7 +2193,7 @@ const Sgha_annexA = ({
             maxUnlockedIndex={annexAPager.maxUnlocked}
             docLabel="Annex A"
             layout="sidebar"
-            intro={serviceTypesIntro}
+            intro={hideIntro ? null : serviceTypesIntro}
             onSelect={(index) => {
               annexAPager.goTo(index);
               setTimeout(

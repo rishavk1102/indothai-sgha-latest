@@ -484,9 +484,12 @@ function expandClauseLines(doc, text, textWidth, fontSize) {
  */
 const clauseGutter = 20;
 
-export function drawClauseRow(doc, y, number, text) {
+export function drawClauseRow(doc, y, number, text, opts = {}) {
   const fontSize = font.body;
   const lh = lineHeight(fontSize);
+  const rowTextColor = opts.textColor || color.black;
+  const rowFill = opts.fill || null;
+  const strike = Boolean(opts.strike);
   setFont(doc, "normal", fontSize);
   const { number: numberText, markers } = splitClauseNumber(number);
   const textWidth = Math.max(24, contentWidth - clauseGutter);
@@ -509,9 +512,13 @@ export function drawClauseRow(doc, y, number, text) {
   }
 
   setFont(doc, "normal", fontSize);
-  rgb(doc, color.black);
   for (let i = 0; i < count; i += 1) {
     currentY = ensureSpace(doc, currentY, lh);
+    if (rowFill) {
+      fill(doc, rowFill);
+      doc.rect(margin.left - 1, currentY, contentWidth + 2, lh, "F");
+    }
+    rgb(doc, rowTextColor);
     const baseline = currentY + lh * 0.75;
     if (numLines[i]) doc.text(numLines[i], margin.left, baseline);
     if (lines[i] && lines[i].runs) {
@@ -521,7 +528,7 @@ export function drawClauseRow(doc, y, number, text) {
         margin.left + clauseGutter + lines[i].indent,
         baseline,
         fontSize,
-        color.black,
+        rowTextColor,
       );
     } else if (lines[i] && lines[i].text) {
       drawLineWithEmails(
@@ -532,14 +539,26 @@ export function drawClauseRow(doc, y, number, text) {
         {
           fontSize,
           fontStyle: "normal",
-          textColor: color.black,
+          textColor: rowTextColor,
           align: "left",
           maxWidth: textWidth,
         },
       );
+      if (strike) {
+        const w = Math.min(textWidth, doc.getTextWidth(lines[i].text));
+        doc.setDrawColor(rowTextColor[0], rowTextColor[1], rowTextColor[2]);
+        doc.setLineWidth(0.2);
+        doc.line(
+          margin.left + clauseGutter + lines[i].indent,
+          baseline - fontSize * 0.12,
+          margin.left + clauseGutter + lines[i].indent + w,
+          baseline - fontSize * 0.12,
+        );
+      }
     }
     currentY += lh;
   }
+  rgb(doc, color.black);
   return currentY + 0.35;
 }
 

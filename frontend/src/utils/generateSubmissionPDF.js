@@ -1417,9 +1417,68 @@ export const generateSubmissionPDF = async (
       // Process Annex A sections. Selections live on "1.1" / "2.1" keys.
       // Template rows include static (no-checkbox) clauses even when nothing
       // in that subsection is checked — those must still print.
+      const isCompletedPdf =
+        String(submission?.workflow_status || submission?.status || "").toLowerCase() ===
+        "completed";
+      const showChangeHighlights =
+        !isCompletedPdf && Boolean(submission?.workflow_status);
+      const addedAnnexAKeys = new Set(
+        showChangeHighlights
+          ? (submission?.workflow?.client_changes?.annexA?.added || []).map((c) =>
+              String(c?.key || c || "").trim(),
+            )
+          : [],
+      );
+      const removedAnnexAKeys = new Set(
+        showChangeHighlights
+          ? (submission?.workflow?.client_changes?.annexA?.removed || []).map((c) =>
+              String(c?.key || c || "").trim(),
+            )
+          : [],
+      );
       const annexAByArticle = collectAnnexASelections(
         submission.checkbox_selections,
       );
+      // In preview mode (before Completed), include removed/unchecked clauses
+      // from the baseline so they render in red with strikethrough.
+      if (showChangeHighlights && removedAnnexAKeys.size > 0) {
+        const baselineByArticle = collectAnnexASelections(
+          submission?.workflow?.baseline?.checkbox_selections || {},
+        );
+        Object.entries(baselineByArticle).forEach(([mainNum, secs]) => {
+          Object.entries(secs || {}).forEach(([secKey, items]) => {
+            Object.entries(items || {}).forEach(([itemKey, val]) => {
+              if (val !== true) return;
+              const fullKey =
+                itemKey.includes(".") && itemKey.split(".").length >= 3
+                  ? itemKey
+                  : `${secKey}.${itemKey}`;
+              if (removedAnnexAKeys.has(itemKey) || removedAnnexAKeys.has(fullKey)) {
+                if (!annexAByArticle[mainNum]) annexAByArticle[mainNum] = {};
+                if (!annexAByArticle[mainNum][secKey]) annexAByArticle[mainNum][secKey] = {};
+                annexAByArticle[mainNum][secKey][itemKey] = true;
+              }
+            });
+          });
+        });
+      }
+      const PDF_ADDED_STYLE = {
+        fill: [232, 248, 238],
+        textColor: [18, 102, 52],
+      };
+      const PDF_REMOVED_STYLE = {
+        fill: [253, 236, 236],
+        textColor: [165, 29, 45],
+        strike: true,
+      };
+      const clauseHighlightStyle = (clauseNum) => {
+        if (!showChangeHighlights) return undefined;
+        const clean = String(clauseNum || "").replace(/[^0-9a-zA-Z.-]/g, "").trim();
+        if (!clean) return undefined;
+        if (addedAnnexAKeys.has(clean)) return PDF_ADDED_STYLE;
+        if (removedAnnexAKeys.has(clean)) return PDF_REMOVED_STYLE;
+        return undefined;
+      };
       const templateRows = buildAnnexATemplateRows(
         annexATemplateFields,
         annexAByArticle,
@@ -1468,7 +1527,13 @@ export const generateSubmissionPDF = async (
 
               if (hasTemplateRows) {
                 templateRows[sectionKey].forEach((row) => {
-                  yPos = drawClauseRow(doc, yPos, row.number, row.lines);
+                  yPos = drawClauseRow(
+                    doc,
+                    yPos,
+                    row.number,
+                    row.lines,
+                    clauseHighlightStyle(row.number),
+                  );
                 });
                 return;
               }
@@ -2071,7 +2136,10 @@ export const generateSubmissionPDF = async (
       });
     }
 
-    // Approved custom clauses (client proposals decided by admin)
+    // Custom clauses:
+    // - Final PDF (Completed): only approved clauses, clean without highlights.
+    // - Preview PDF (before Completed): show pending/approved in green highlight
+    //   and declined in red highlight with strikethrough.
     try {
       const clauseOpts = options?.customClauses;
       let clauses = Array.isArray(clauseOpts) ? clauseOpts : null;
@@ -2081,27 +2149,55 @@ export const generateSubmissionPDF = async (
         );
         clauses = clauseRes.data?.data || [];
       }
-      const approved = (clauses || []).filter(
-        (c) => String(c.status || "").toLowerCase() === "approved",
-      );
-      if (approved.length) {
-        yPos = drawSectionHeading(doc, yPos, "Custom clauses (approved)");
-        approved.forEach((c) => {
+      const isCompletedForClauses =
+        String(submission?.workflow_status || submission?.status || "").toLowerCase() ===
+        "completed";
+      const previewClauses =
+        !isCompletedForClauses && Boolean(submission?.workflow_status);
+      const visibleClauses = (clauses || []).filter((c) => {
+        const st = String(c.status || "").toLowerCase();
+        if (previewClauses) return st !== "withdrawn";
+        return st === "approved";
+      });
+      if (visibleClauses.length) {
+        yPos = drawSectionHeading(
+          doc,
+          yPos,
+          previewClauses ? "Custom clauses (preview)" : "Custom clauses (approved)",
+        );
+        visibleClauses.forEach((c) => {
+          const st = String(c.status || "").toLowerCase();
           const num = c.final_number || c.client_temp_code || "";
           const title = c.admin_title || c.title || "";
           const body = c.admin_body || c.body || "";
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(10);
-          yPos = addText(
-            `${num} ${title}`.trim(),
-            margin,
-            yPos,
-            { fontSize: 10 },
-          );
-          doc.setFont("helvetica", "normal");
-          doc.setFontSize(9);
-          yPos = addText(String(body), margin, yPos, { fontSize: 9 });
-          yPos += 4;
+          if (previewClauses) {
+            const tag =
+              st === "declined"
+                ? "[DECLINED]"
+                : st === "approved"
+                  ? "[ADDED · APPROVED]"
+                  : "[ADDED · PENDING]";
+            const style =
+              st === "declined"
+                ? { fill: [253, 236, 236], textColor: [165, 29, 45], strike: true }
+                : { fill: [232, 248, 238], textColor: [18, 102, 52] };
+            const lines = [`${tag} ${title}`.trim(), String(body || "").trim()].filter(Boolean);
+            yPos = drawClauseRow(doc, yPos, num || "—", lines, style);
+            yPos += 2;
+          } else {
+            doc.setFont("helvetica", "bold");
+            doc.setFontSize(10);
+            yPos = addText(
+              `${num} ${title}`.trim(),
+              margin,
+              yPos,
+              { fontSize: 10 },
+            );
+            doc.setFont("helvetica", "normal");
+            doc.setFontSize(9);
+            yPos = addText(String(body), margin, yPos, { fontSize: 9 });
+            yPos += 4;
+          }
         });
       }
     } catch (clausePdfErr) {

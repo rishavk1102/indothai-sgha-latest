@@ -43,8 +43,8 @@ const changeTotals = (changes) => ({
 const ChangeList = ({ title, added = [], removed = [], label }) => {
   if (!added.length && !removed.length) return null;
   return (
-    <div className="mb-3">
-      <h6 className="mb-2">{title}</h6>
+    <div className={title ? "mb-3" : "mb-0"}>
+      {title && <h6 className="mb-2">{title}</h6>}
       <div className="d-flex flex-column gap-2">
         {added.map((item) => (
           <div key={`a-${label(item)}`} className="d-flex gap-2 align-items-start" style={sghaChangeStyle("add")}>
@@ -55,6 +55,7 @@ const ChangeList = ({ title, added = [], removed = [], label }) => {
         {removed.map((item) => (
           <div key={`r-${label(item)}`} className="d-flex gap-2 align-items-start" style={sghaChangeStyle("rem")}>
             <span className="flex-grow-1">{label(item)}</span>
+            <span className="badge rounded-pill text-bg-danger">Removed by client</span>
           </div>
         ))}
       </div>
@@ -76,19 +77,74 @@ const PART_LABELS = {
   AnnexB: "Annex B",
 };
 
+const SECTION_OPTIONS_BY_PART = {
+  Main: [
+    { value: "1", label: "Article 1 — Provision of Services" },
+    { value: "2", label: "Article 2 — Fair Practices" },
+    { value: "3", label: "Article 3 — Subcontracting of Services" },
+    { value: "4", label: "Article 4 — Carrier's Representation" },
+    { value: "5", label: "Article 5 — Standard of Work" },
+    { value: "6", label: "Article 6 — Remuneration" },
+    { value: "7", label: "Article 7 — Accounting and Payment" },
+    { value: "8", label: "Article 8 — Liability and Indemnity" },
+    { value: "9", label: "Article 9 — Arbitration" },
+    { value: "10", label: "Article 10 — Stamp Duties, Registration Fees" },
+    { value: "11", label: "Article 11 — Duration, Modification and Termination" },
+    { value: "12", label: "Article 12 — Authorization to Contract" },
+  ],
+  AnnexA: [
+    { value: "1", label: "Section 1 — Representation, Administration and Supervision" },
+    { value: "2", label: "Section 2 — Passenger Services" },
+    { value: "3", label: "Section 3 — Ramp Services" },
+    { value: "4", label: "Section 4 — Load Control, Communications and Flight Operations" },
+    { value: "5", label: "Section 5 — Cargo and Mail Warehouse Services" },
+    { value: "6", label: "Section 6 — Support Services" },
+    { value: "7", label: "Section 7 — Security" },
+    { value: "8", label: "Section 8 — Aircraft Maintenance" },
+  ],
+  AnnexB: [
+    { value: "1", label: "Section 1 — Handling Services and Charges" },
+    { value: "2", label: "Section 2 — Additional Services and Charges" },
+    { value: "3", label: "Section 3 — Disbursements" },
+    { value: "4", label: "Section 4 — Limit of Liability" },
+    { value: "5", label: "Section 5 — Transfer of Services" },
+    { value: "6", label: "Section 6 — Payment" },
+    { value: "7", label: "Section 7 — Duration, Modification and Termination" },
+  ],
+};
+
+const sectionLabel = (part, key) => {
+  if (key == null || String(key).trim() === "") return null;
+  const k = String(key).trim();
+  const options = SECTION_OPTIONS_BY_PART[part] || [];
+  const match = options.find((o) => o.value === k);
+  if (match) return match.label;
+  const parent = options.find((o) => o.value === k.split(".")[0]);
+  if (parent) return `${part === "Main" ? "Article" : "Section"} ${k} (${parent.label.split(" — ")[1]})`;
+  return `${part === "Main" ? "Article" : "Section"} ${k}`;
+};
+
+const annexASectionNumber = (clauseKey) => {
+  const m = String(clauseKey || "").trim().match(/^(\d+)/);
+  return m ? m[1] : "other";
+};
+
 const CustomClauses = ({ submissionId, onChanged }) => {
   const { userId, username } = useAuth();
   const [clauses, setClauses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState({});
-  const [editing, setEditing] = useState({});
   const [error, setError] = useState("");
+  const [modalError, setModalError] = useState("");
   const [savingId, setSavingId] = useState(null);
-  const [adding, setAdding] = useState(false);
-  const [newClause, setNewClause] = useState({
+  const [clauseModalOpen, setClauseModalOpen] = useState(false);
+  const [editingClause, setEditingClause] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [clauseForm, setClauseForm] = useState({
     title: "",
     body: "",
     part: "Main",
+    anchor_section_key: "1",
     final_number: "",
   });
 
@@ -157,45 +213,50 @@ const CustomClauses = ({ submissionId, onChanged }) => {
 
   const startEdit = (clause) => {
     setError("");
-    setEditing((prev) => ({
-      ...prev,
-      [clause.clause_id]: {
-        title: clause.admin_title || clause.title || "",
-        body: clause.admin_body || clause.body || "",
-        final_number: clause.final_number || drafts[clause.clause_id]?.final_number || "",
-      },
-    }));
+    setModalError("");
+    setEditingClause(clause);
+    setClauseForm({
+      title: clause.admin_title || clause.title || "",
+      body: clause.admin_body || clause.body || "",
+      part: clause.part || "Main",
+      anchor_section_key: clause.anchor_section_key || "",
+      final_number: clause.final_number || drafts[clause.clause_id]?.final_number || "",
+    });
+    setClauseModalOpen(true);
   };
 
-  const stopEdit = (clause) =>
-    setEditing((prev) => {
-      const next = { ...prev };
-      delete next[clause.clause_id];
-      return next;
-    });
+  const closeClauseModal = () => {
+    if (savingId === "new" || (editingClause && savingId === editingClause.clause_id)) return;
+    setClauseModalOpen(false);
+    setEditingClause(null);
+    setModalError("");
+  };
 
   /** approve=true: save the edits and approve in one step (pending clauses). */
-  const saveEdit = async (clause, { approve = false } = {}) => {
-    const ed = editing[clause.clause_id];
-    if (!ed) return;
-    const title = ed.title.trim();
-    const text = ed.body.trim();
-    const finalNumber = ed.final_number.trim();
+  const saveEdit = async ({ approve = false } = {}) => {
+    if (!editingClause) return;
+    const title = clauseForm.title.trim();
+    const text = clauseForm.body.trim();
+    const finalNumber = clauseForm.final_number.trim();
     if (!title || !text) {
-      setError(`${clause.client_temp_code} needs a title and clause text.`);
+      setModalError(`${editingClause.client_temp_code} needs a title and clause text.`);
       return;
     }
-    if ((approve || clause.status === "approved") && !finalNumber) {
-      setError(`Enter the final number for ${clause.client_temp_code}.`);
+    if ((approve || editingClause.status === "approved") && !finalNumber) {
+      setModalError(`Enter the final number for ${editingClause.client_temp_code}.`);
       return;
     }
-    const ok = await patchClause(clause, {
+    setModalError("");
+    const ok = await patchClause(editingClause, {
       title,
       body: text,
       final_number: finalNumber || null,
       ...(approve ? { status: "approved" } : {}),
     });
-    if (ok) stopEdit(clause);
+    if (ok) {
+      setClauseModalOpen(false);
+      setEditingClause(null);
+    }
   };
 
   const reopen = async (clause) => {
@@ -216,8 +277,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
   };
 
   const deleteClause = async (clause) => {
-    const label = clause.final_number || clause.client_temp_code || "this clause";
-    if (!window.confirm(`Delete clause ${label}? This cannot be undone from the SGHA.`)) return;
+    setDeleteTarget(null);
     setError("");
     setSavingId(clause.clause_id);
     try {
@@ -234,33 +294,36 @@ const CustomClauses = ({ submissionId, onChanged }) => {
 
   const openAdd = () => {
     setError("");
-    setNewClause({ title: "", body: "", part: "Main", final_number: "" });
-    setAdding(true);
+    setModalError("");
+    setEditingClause(null);
+    setClauseForm({ title: "", body: "", part: "Main", anchor_section_key: "1", final_number: "" });
+    setClauseModalOpen(true);
   };
 
   const submitAdd = async () => {
-    const title = newClause.title.trim();
-    const body = newClause.body.trim();
-    const finalNumber = newClause.final_number.trim();
+    const title = clauseForm.title.trim();
+    const body = clauseForm.body.trim();
+    const finalNumber = clauseForm.final_number.trim();
     if (!title || !body || !finalNumber) {
-      setError("A new clause needs a title, clause text and number.");
+      setModalError("A new clause needs a title, clause text and number.");
       return;
     }
-    setError("");
+    setModalError("");
     setSavingId("new");
     try {
       await workflowApi.addClause(submissionId, {
         title,
         body,
-        part: newClause.part,
+        part: clauseForm.part,
+        anchor_section_key: clauseForm.anchor_section_key || null,
         final_number: finalNumber,
         actor_name: username,
       });
-      setAdding(false);
-      setNewClause({ title: "", body: "", part: "Main", final_number: "" });
+      setClauseModalOpen(false);
+      setClauseForm({ title: "", body: "", part: "Main", anchor_section_key: "1", final_number: "" });
       await refresh();
     } catch (e) {
-      setError(e?.response?.data?.message || "Could not add the clause.");
+      setModalError(e?.response?.data?.message || "Could not add the clause.");
     } finally {
       setSavingId(null);
     }
@@ -299,12 +362,6 @@ const CustomClauses = ({ submissionId, onChanged }) => {
               ...prev,
               [clause.clause_id]: { ...(prev[clause.clause_id] || {}), ...patch },
             }));
-          const ed = editing[clause.clause_id];
-          const setEd = (patch) =>
-            setEditing((prev) => ({
-              ...prev,
-              [clause.clause_id]: { ...(prev[clause.clause_id] || {}), ...patch },
-            }));
           const saving = savingId === clause.clause_id;
           const editable = clause.status === "pending" || clause.status === "approved";
           const isIndoThai = clause.source === "indothai";
@@ -331,11 +388,13 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                     <Tag value={clause.status} severity={CLAUSE_TAG[clause.status] || "secondary"} />
                   </div>
                   {clause.anchor_section_key && (
-                    <div className="small text-muted mt-1">Section {clause.anchor_section_key}</div>
+                    <div className="small text-muted mt-1">
+                      {sectionLabel(clause.part, clause.anchor_section_key)}
+                    </div>
                   )}
                 </div>
                 <div className="d-flex flex-wrap gap-1 align-items-center justify-content-end">
-                  {editable && !ed && (
+                  {editable && (
                     <Button
                       icon="pi pi-pencil"
                       label="Edit"
@@ -352,110 +411,30 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                     text
                     severity="danger"
                     disabled={anySaving}
-                    onClick={() => deleteClause(clause)}
+                    onClick={() => setDeleteTarget(clause)}
                   />
                 </div>
               </div>
 
-              {ed ? (
-                <div className="mt-2">
-                  <label className="form-label small fw-semibold mb-1" htmlFor={`clause-title-${clause.clause_id}`}>
-                    Title
-                  </label>
-                  <InputText
-                    id={`clause-title-${clause.clause_id}`}
-                    className="w-100 mb-2"
-                    value={ed.title}
-                    onChange={(e) => setEd({ title: e.target.value })}
-                  />
-                  <label className="form-label small fw-semibold mb-1" htmlFor={`clause-body-${clause.clause_id}`}>
-                    Clause text
-                  </label>
-                  <textarea
-                    id={`clause-body-${clause.clause_id}`}
-                    className="form-control mb-2"
-                    rows={5}
-                    value={ed.body}
-                    onChange={(e) => setEd({ body: e.target.value })}
-                  />
-                  <label className="form-label small fw-semibold mb-1" htmlFor={`clause-num-${clause.clause_id}`}>
-                    Final number
-                  </label>
-                  <InputText
-                    id={`clause-num-${clause.clause_id}`}
-                    className="d-block mb-2"
-                    placeholder="e.g. 1.12"
-                    value={ed.final_number}
-                    onChange={(e) => setEd({ final_number: e.target.value })}
-                    style={{ width: 180 }}
-                  />
-                  {!isIndoThai && (clause.title || clause.body) && (
-                    <details className="small mb-2">
-                      <summary className="text-muted">Client&apos;s original wording</summary>
-                      <div className="mt-1">
-                        <div>
-                          <span className="text-muted">Original title: </span>
-                          {clause.title}
-                        </div>
-                        <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}>
-                          {clause.body}
-                        </div>
-                      </div>
-                    </details>
-                  )}
-                  <div className="d-flex flex-wrap gap-2">
-                    {clause.status === "pending" && (
-                      <Button
-                        label="Approve with edits"
-                        icon="pi pi-check"
-                        size="small"
-                        severity="success"
-                        loading={saving}
-                        disabled={anySaving}
-                        onClick={() => saveEdit(clause, { approve: true })}
-                      />
-                    )}
-                    <Button
-                      label="Save edits"
-                      size="small"
-                      outlined
-                      loading={saving && clause.status !== "pending"}
-                      disabled={anySaving}
-                      onClick={() => saveEdit(clause)}
-                    />
-                    <Button
-                      label="Cancel"
-                      size="small"
-                      text
-                      severity="secondary"
-                      disabled={saving}
-                      onClick={() => stopEdit(clause)}
-                    />
+              <p className="mb-2 small mt-2" style={{ whiteSpace: "pre-wrap" }}>
+                {text}
+              </p>
+              {!isIndoThai && hasEdits && (
+                <details className="small mb-2">
+                  <summary className="text-muted">Client&apos;s original wording</summary>
+                  <div className="mt-1">
+                    <div>
+                      <span className="text-muted">Original title: </span>
+                      {clause.title}
+                    </div>
+                    <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}>
+                      {clause.body}
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <>
-                  <p className="mb-2 small mt-2" style={{ whiteSpace: "pre-wrap" }}>
-                    {text}
-                  </p>
-                  {!isIndoThai && hasEdits && (
-                    <details className="small mb-2">
-                      <summary className="text-muted">Client&apos;s original wording</summary>
-                      <div className="mt-1">
-                        <div>
-                          <span className="text-muted">Original title: </span>
-                          {clause.title}
-                        </div>
-                        <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}>
-                          {clause.body}
-                        </div>
-                      </div>
-                    </details>
-                  )}
-                </>
+                </details>
               )}
 
-              {clause.status === "approved" && clause.final_number && !ed && (
+              {clause.status === "approved" && clause.final_number && (
                 <p className="mb-0 small text-success">Approved as clause {clause.final_number}</p>
               )}
               {clause.status === "declined" && (
@@ -474,7 +453,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                   />
                 </div>
               )}
-              {clause.status === "pending" && !ed && (
+              {clause.status === "pending" && (
                 <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
                   <InputText
                     aria-label={`Final number for ${clause.client_temp_code}`}
@@ -514,12 +493,31 @@ const CustomClauses = ({ submissionId, onChanged }) => {
       )}
 
       <Dialog
-        header="Add custom clause"
-        visible={adding}
-        onHide={() => {
-          if (savingId === "new") return;
-          setAdding(false);
-        }}
+        header="Delete clause"
+        visible={!!deleteTarget}
+        style={{ width: "min(420px, 94vw)" }}
+        onHide={() => setDeleteTarget(null)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button label="Cancel" outlined severity="secondary" onClick={() => setDeleteTarget(null)} />
+            <Button label="Delete clause" severity="danger" onClick={() => deleteClause(deleteTarget)} />
+          </div>
+        }
+      >
+        <p className="mb-0">
+          Delete clause{" "}
+          <strong>
+            {deleteTarget?.final_number || deleteTarget?.client_temp_code}{" "}
+            {deleteTarget?.admin_title || deleteTarget?.title}
+          </strong>
+          ? It is removed from this SGHA and its PDF.
+        </p>
+      </Dialog>
+
+      <Dialog
+        header={editingClause ? "Edit custom clause" : "Add custom clause"}
+        visible={clauseModalOpen}
+        onHide={closeClauseModal}
         style={{ width: "min(560px, 96vw)" }}
         modal
         footer={
@@ -528,31 +526,59 @@ const CustomClauses = ({ submissionId, onChanged }) => {
               label="Cancel"
               outlined
               severity="secondary"
-              disabled={savingId === "new"}
-              onClick={() => setAdding(false)}
+              disabled={savingId === "new" || (editingClause && savingId === editingClause.clause_id)}
+              onClick={closeClauseModal}
             />
-            <Button
-              label="Add clause"
-              severity="warning"
-              loading={savingId === "new"}
-              disabled={savingId != null}
-              onClick={submitAdd}
-            />
+            {editingClause ? (
+              <>
+                {editingClause.status === "pending" && (
+                  <Button
+                    label="Approve with edits"
+                    icon="pi pi-check"
+                    severity="success"
+                    loading={savingId === editingClause.clause_id}
+                    disabled={savingId != null}
+                    onClick={() => saveEdit({ approve: true })}
+                  />
+                )}
+                <Button
+                  label="Save edits"
+                  severity="warning"
+                  outlined={editingClause.status === "pending"}
+                  loading={
+                    savingId === editingClause.clause_id && editingClause.status !== "pending"
+                  }
+                  disabled={savingId != null}
+                  onClick={() => saveEdit()}
+                />
+              </>
+            ) : (
+              <Button
+                label="Add clause"
+                severity="warning"
+                loading={savingId === "new"}
+                disabled={savingId != null}
+                onClick={submitAdd}
+              />
+            )}
           </div>
         }
       >
-        <p className="small text-muted mb-3">
-          This adds IndoThai&apos;s approved clause to the SGHA. You can add clauses even after it
-          has been sent; no recall is needed.
-        </p>
+        {!editingClause && (
+          <p className="small text-muted mb-3">
+            This adds IndoThai&apos;s approved clause to the SGHA. You can add clauses even after it
+            has been sent; no recall is needed.
+          </p>
+        )}
+        {modalError && <div className="alert alert-danger py-2 mb-3">{modalError}</div>}
         <label className="form-label" htmlFor="new-clause-title">
           Title
         </label>
         <InputText
           id="new-clause-title"
           className="w-100 mb-3"
-          value={newClause.title}
-          onChange={(e) => setNewClause((prev) => ({ ...prev, title: e.target.value }))}
+          value={clauseForm.title}
+          onChange={(e) => setClauseForm((prev) => ({ ...prev, title: e.target.value }))}
           placeholder="Short title"
         />
         <label className="form-label" htmlFor="new-clause-body">
@@ -562,20 +588,45 @@ const CustomClauses = ({ submissionId, onChanged }) => {
           id="new-clause-body"
           className="form-control mb-3"
           rows={5}
-          value={newClause.body}
-          onChange={(e) => setNewClause((prev) => ({ ...prev, body: e.target.value }))}
+          value={clauseForm.body}
+          onChange={(e) => setClauseForm((prev) => ({ ...prev, body: e.target.value }))}
           placeholder="Clause wording"
         />
-        <div className="row g-3">
+        {editingClause &&
+          editingClause.source !== "indothai" &&
+          (editingClause.title || editingClause.body) && (
+            <details className="small mb-3">
+              <summary className="text-muted">Client&apos;s original wording</summary>
+              <div className="mt-1">
+                <div>
+                  <span className="text-muted">Original title: </span>
+                  {editingClause.title}
+                </div>
+                <div className="mt-1" style={{ whiteSpace: "pre-wrap" }}>
+                  {editingClause.body}
+                </div>
+              </div>
+            </details>
+          )}
+        <div className="row g-3 sgha-clause-form">
           <div className="col-sm-6">
             <label className="form-label" htmlFor="new-clause-part">
               Part
             </label>
             <Dropdown
               inputId="new-clause-part"
-              value={newClause.part}
+              value={clauseForm.part}
               options={CLAUSE_PARTS}
-              onChange={(e) => setNewClause((prev) => ({ ...prev, part: e.value }))}
+              disabled={Boolean(editingClause)}
+              onChange={(e) => {
+                const nextPart = e.value;
+                const firstSec = SECTION_OPTIONS_BY_PART[nextPart]?.[0]?.value || "";
+                setClauseForm((prev) => ({
+                  ...prev,
+                  part: nextPart,
+                  anchor_section_key: firstSec,
+                }));
+              }}
               className="w-100"
             />
           </div>
@@ -586,9 +637,40 @@ const CustomClauses = ({ submissionId, onChanged }) => {
             <InputText
               id="new-clause-number"
               className="w-100"
-              value={newClause.final_number}
-              onChange={(e) => setNewClause((prev) => ({ ...prev, final_number: e.target.value }))}
+              value={clauseForm.final_number}
+              onChange={(e) => setClauseForm((prev) => ({ ...prev, final_number: e.target.value }))}
               placeholder="e.g. 1.12"
+            />
+          </div>
+          <div className="col-12">
+            <label className="form-label" htmlFor="new-clause-section">
+              {clauseForm.part === "Main" ? "Article" : "Section"}
+            </label>
+            <Dropdown
+              inputId="new-clause-section"
+              value={clauseForm.anchor_section_key}
+              options={(() => {
+                const base = SECTION_OPTIONS_BY_PART[clauseForm.part] || [];
+                if (
+                  clauseForm.anchor_section_key &&
+                  !base.some((o) => o.value === clauseForm.anchor_section_key)
+                ) {
+                  return [
+                    {
+                      label: sectionLabel(clauseForm.part, clauseForm.anchor_section_key),
+                      value: clauseForm.anchor_section_key,
+                    },
+                    ...base,
+                  ];
+                }
+                return base;
+              })()}
+              disabled={Boolean(editingClause)}
+              onChange={(e) =>
+                setClauseForm((prev) => ({ ...prev, anchor_section_key: e.value }))
+              }
+              placeholder="Choose where this clause belongs"
+              className="w-100"
             />
           </div>
         </div>
@@ -633,6 +715,8 @@ const SghaRoundTrip = () => {
   const [pdfBusyKey, setPdfBusyKey] = useState(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickedClientId, setPickedClientId] = useState(null);
+  const [discardTarget, setDiscardTarget] = useState(null);
+  const [fullEditorTarget, setFullEditorTarget] = useState(null);
   const [search, setSearch] = useState("");
 
   // silent: refresh counts/rows without swapping the table for "Loading…" (keeps open panels in place).
@@ -712,6 +796,29 @@ const SghaRoundTrip = () => {
     }
   };
 
+  const confirmOpenFullEditor = async () => {
+    const row = fullEditorTarget;
+    setFullEditorTarget(null);
+    if (!row) return;
+    setBusyId(row.submission_id);
+    setError("");
+    try {
+      if (row.workflow_status !== "Draft") {
+        await workflowApi.recall(row.submission_id);
+      }
+      clearWorkflowSession();
+      const client = clientById.get(row.client_registration_id) || {
+        client_registration_id: row.client_registration_id,
+        name: row.client_name,
+      };
+      const state = await loadWorkflowIntoWizard([row.submission_id], { mode: "admin", client });
+      navigate(WORKFLOW_ROUTES.adminAgreement, { state });
+    } catch (e) {
+      setError(e?.response?.data?.message || "Could not open the full editor");
+      setBusyId(null);
+    }
+  };
+
   /** Open the SGHA PDF: preview in a new tab, or download. */
   const renderPdf = async (row, { openInNewTab }) => {
     const key = `${openInNewTab ? "view" : "download"}-${row.submission_id}`;
@@ -767,10 +874,7 @@ const SghaRoundTrip = () => {
             tooltipOptions={{ position: "top" }}
             aria-label="Discard draft"
             disabled={busy}
-            onClick={() => {
-              if (!window.confirm("Discard this draft? This cannot be undone.")) return;
-              run(row, () => workflowApi.discardDraft(row.submission_id), "Draft discarded.");
-            }}
+            onClick={() => setDiscardTarget(row)}
           />
         </div>
       );
@@ -811,29 +915,28 @@ const SghaRoundTrip = () => {
       <div className="d-inline-flex flex-nowrap justify-content-end align-items-center gap-2 text-nowrap">
         {quickAction(row)}
         <Button
-          label="Open"
           icon="pi pi-window-maximize"
           size="small"
           outlined
           severity="secondary"
           disabled={busy}
-          tooltip="Open details"
+          tooltip="Open details: clauses, comments, changes, activity"
           tooltipOptions={{ position: "top" }}
+          aria-label="Open details"
           onClick={() => setExpanded(row.submission_id)}
         />
         <Button
-          label="View"
           icon={viewBusy ? "pi pi-spin pi-spinner" : "pi pi-eye"}
           size="small"
           outlined
           severity="secondary"
           disabled={pdfLocked}
-          tooltip="Open the agreement preview in a new tab"
+          tooltip="View the agreement PDF in a new tab"
           tooltipOptions={{ position: "top" }}
+          aria-label="View PDF"
           onClick={() => renderPdf(row, { openInNewTab: true })}
         />
         <Button
-          label="PDF"
           icon={downloadBusy ? "pi pi-spin pi-spinner" : "pi pi-download"}
           size="small"
           outlined
@@ -841,6 +944,7 @@ const SghaRoundTrip = () => {
           disabled={pdfLocked}
           tooltip="Download the agreement PDF"
           tooltipOptions={{ position: "top" }}
+          aria-label="Download PDF"
           onClick={() => renderPdf(row, { openInNewTab: false })}
         />
       </div>
@@ -1046,6 +1150,7 @@ const SghaRoundTrip = () => {
                 run(selectedRow, () => workflowApi.recall(selectedRow.submission_id), "Recalled. It is back in IndoThai drafts.")
               }
               onEdit={() => editDraft(selectedRow)}
+              onOpenFullEditor={() => setFullEditorTarget(selectedRow)}
               onAccept={() => run(selectedRow, () => workflowApi.accept(selectedRow.submission_id), "Completed.")}
               onReturn={() =>
                 run(
@@ -1088,6 +1193,69 @@ const SghaRoundTrip = () => {
           className="filter-control w-100"
           panelClassName="filter-dropdown-panel"
         />
+      </Dialog>
+
+      <Dialog
+        header="Discard draft"
+        visible={!!discardTarget}
+        style={{ width: "min(420px, 94vw)" }}
+        onHide={() => setDiscardTarget(null)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button
+              label="Cancel"
+              outlined
+              severity="secondary"
+              onClick={() => setDiscardTarget(null)}
+            />
+            <Button
+              label="Discard"
+              icon="pi pi-trash"
+              severity="danger"
+              loading={discardTarget ? busyId === discardTarget.submission_id : false}
+              onClick={async () => {
+                const target = discardTarget;
+                setDiscardTarget(null);
+                if (target) {
+                  await run(
+                    target,
+                    () => workflowApi.discardDraft(target.submission_id),
+                    "Draft discarded.",
+                  );
+                }
+              }}
+            />
+          </div>
+        }
+      >
+        <p className="mb-0">
+          Discard this draft{discardTarget ? ` for ${discardTarget.client_name || "this client"}` : ""}? This cannot be undone.
+        </p>
+      </Dialog>
+
+      <Dialog
+        header="Open in full editor"
+        visible={!!fullEditorTarget}
+        style={{ width: "min(460px, 94vw)" }}
+        onHide={() => setFullEditorTarget(null)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button label="Cancel" outlined severity="secondary" onClick={() => setFullEditorTarget(null)} />
+            <Button
+              label="Open full editor"
+              icon="pi pi-pencil"
+              severity="warning"
+              onClick={confirmOpenFullEditor}
+            />
+          </div>
+        }
+      >
+        <p className="mb-0">
+          Open <strong>{fullEditorTarget?.client_name}</strong>
+          {fullEditorTarget ? ` (${airportName(fullEditorTarget)})` : ""} in the full SGHA editor?
+          This moves the SGHA into IndoThai drafts so you can edit Main Agreement, Annex A, Annex B
+          and custom clauses in context, then send it back to the client.
+        </p>
       </Dialog>
     </>
   );
@@ -1174,6 +1342,7 @@ const NextStep = ({
   onDownloadPdf,
   onRecall,
   onEdit,
+  onOpenFullEditor,
 }) => {
   const status = row.workflow_status;
   const wf = row.workflow || {};
@@ -1195,13 +1364,13 @@ const NextStep = ({
     );
   } else if (status === "Sent") {
     tone = overdue ? "danger" : "info";
-    text = `Waiting for the client to open it.${reviewBy}${overdue ? " The review date has passed." : ""}`;
+    text = `Waiting for the client to open it.${reviewBy}${overdue ? " The review date has passed." : ""} You can still add or delete custom clauses below; recall it to change the Annex A/B selections.`;
     action = (
       <Button label="Recall" icon="pi pi-replay" size="small" outlined severity="secondary" loading={busy} onClick={onRecall} />
     );
   } else if (status === "Reviewing") {
     tone = overdue ? "danger" : "warning";
-    text = `The client is reviewing it.${reviewBy}${overdue ? " The review date has passed." : ""}`;
+    text = `The client is reviewing it.${reviewBy}${overdue ? " The review date has passed." : ""} You can still add or delete custom clauses below; recall it to change the Annex A/B selections.`;
     action = (
       <Button label="Recall" icon="pi pi-replay" size="small" outlined severity="secondary" loading={busy} onClick={onRecall} />
     );
@@ -1227,6 +1396,17 @@ const NextStep = ({
       <span>{text}</span>
       <div className="d-flex flex-wrap gap-2">
         {action}
+        {status !== "Draft" && status !== "Completed" && (
+          <Button
+            label="Open in full editor"
+            icon="pi pi-pencil"
+            size="small"
+            severity="warning"
+            outlined
+            loading={busy}
+            onClick={onOpenFullEditor}
+          />
+        )}
         <Button
           label="View"
           icon={viewBusy ? "pi pi-spin pi-spinner" : "pi pi-eye"}
@@ -1395,17 +1575,51 @@ const ChangesTab = ({ row }) => {
       </div>
     );
   }
+  const annexAAdded = changes.annexA?.added || [];
+  const annexARemoved = changes.annexA?.removed || [];
+  const bySection = new Map();
+  const pushToSection = (item, kind) => {
+    const sec = annexASectionNumber(item.key);
+    if (!bySection.has(sec)) bySection.set(sec, { added: [], removed: [] });
+    bySection.get(sec)[kind].push(item);
+  };
+  annexAAdded.forEach((item) => pushToSection(item, "added"));
+  annexARemoved.forEach((item) => pushToSection(item, "removed"));
+  const sectionGroups = Array.from(bySection.entries()).sort(([a], [b]) => {
+    if (a === "other") return 1;
+    if (b === "other") return -1;
+    return Number(a) - Number(b);
+  });
+
   return (
     <>
       <p className="small text-muted">
-        Green rows were added by the client. Red rows were removed by the client.
+        Green rows were added by the client. Red rows were removed (unchecked) by the client.
       </p>
-      <ChangeList
-        title={`Annex A (${(changes.annexA?.added?.length || 0) + (changes.annexA?.removed?.length || 0)})`}
-        added={changes.annexA?.added}
-        removed={changes.annexA?.removed}
-        label={(c) => `${c.key} ${c.text || ""}`.trim()}
-      />
+      {sectionGroups.length > 0 && (
+        <div className="mb-3">
+          <h6 className="mb-2">
+            Annex A ({annexAAdded.length + annexARemoved.length})
+          </h6>
+          {sectionGroups.map(([secKey, group]) => {
+            const heading =
+              secKey === "other"
+                ? "Other Annex A clauses"
+                : sectionLabel("AnnexA", secKey);
+            return (
+              <div key={secKey} className="mb-3 ps-2 border-start border-2">
+                <div className="small fw-semibold text-secondary mb-2">{heading}</div>
+                <ChangeList
+                  title=""
+                  added={group.added}
+                  removed={group.removed}
+                  label={(c) => `${c.key} ${c.text || ""}`.trim()}
+                />
+              </div>
+            );
+          })}
+        </div>
+      )}
       <ChangeList
         title={`Annex B aircraft (${(changes.annexB?.added?.length || 0) + (changes.annexB?.removed?.length || 0)})`}
         added={changes.annexB?.added}
@@ -1455,6 +1669,7 @@ const SghaDetail = ({
   onDownloadPdf,
   onRecall,
   onEdit,
+  onOpenFullEditor,
   onAccept,
   onReturn,
   onClausesChanged,
@@ -1480,6 +1695,7 @@ const SghaDetail = ({
         onDownloadPdf={onDownloadPdf}
         onRecall={onRecall}
         onEdit={onEdit}
+        onOpenFullEditor={onOpenFullEditor}
       />
 
       <TabView activeIndex={activeTab} onTabChange={(e) => setActiveTab(e.index)}>

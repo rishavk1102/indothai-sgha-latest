@@ -52,9 +52,19 @@ export default function ProposeCustomClause({
   const [finalNumber, setFinalNumber] = useState("");
   const [tick, setTick] = useState(0);
 
-  const partClauses = listActiveAirportClauses(airportId).filter(
-    (c) => String(c.part) === String(part),
-  );
+  const currentAnchor =
+    anchorSectionKey != null && String(anchorSectionKey).trim() !== ""
+      ? String(anchorSectionKey).trim()
+      : null;
+  const partClauses = listActiveAirportClauses(airportId).filter((c) => {
+    if (String(c.part) !== String(part)) return false;
+    if (!currentAnchor) return true;
+    const clauseAnchor =
+      c.anchorSectionKey != null && String(c.anchorSectionKey).trim() !== ""
+        ? String(c.anchorSectionKey).trim()
+        : null;
+    return clauseAnchor === currentAnchor;
+  });
   // During admin preparation only IndoThai's own clauses are editable here.
   // Client proposals are decided in the round-trip Custom clauses tab.
   const indoThaiClauses = partClauses.filter(

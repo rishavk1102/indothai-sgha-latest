@@ -31,7 +31,9 @@ export default function AgreementSectionPager({
 
   useEffect(() => {
     if (pageIndex > 0) setShowIntro(false);
-  }, [pageIndex]);
+    // Recalled SGHAs open fully unlocked; don't keep the Parties intro pinned.
+    if (maxUnlockedIndex > 0) setShowIntro(false);
+  }, [pageIndex, maxUnlockedIndex]);
   const progressPct =
     total > 0 ? Math.round(((safeIndex + 1) / total) * 100) : 0;
   const current = pages[safeIndex] || null;
@@ -74,7 +76,8 @@ export default function AgreementSectionPager({
   const statusIcon = (index) => {
     const locked = index > maxUnlockedIndex;
     const isCurrent = index === safeIndex;
-    const doneMark = !locked && index < safeIndex;
+    // Anything already reached stays ticked when the user jumps back to an earlier section.
+    const doneMark = !locked && !isCurrent;
     if (locked) return <i className="pi pi-lock" style={{ fontSize: 11 }} />;
     if (doneMark) {
       return (
@@ -95,7 +98,7 @@ export default function AgreementSectionPager({
     const max = Math.max(...indices);
     if (indices.includes(safeIndex)) return "current";
     if (min > maxUnlockedIndex) return "locked";
-    if (max < safeIndex) return "done";
+    if (max <= maxUnlockedIndex) return "done";
     return "unlocked";
   };
 

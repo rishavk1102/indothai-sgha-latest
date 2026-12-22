@@ -128,6 +128,10 @@ const Agreement = () => {
   const flowMode = flow?.mode || null;
   const isAdminFlow = flowMode === "admin";
   const isReviewFlow = flowMode === "review";
+  // Admin re-editing an SGHA that was already sent sees changes since that send.
+  const showChanges =
+    isReviewFlow ||
+    (isAdminFlow && Object.keys(flow?.baselineByAirport || {}).length > 0);
   const detailsRoute = isAdminFlow
     ? WORKFLOW_ROUTES.adminNew
     : isReviewFlow
@@ -156,7 +160,7 @@ const Agreement = () => {
     return loadClientDraft() || {};
   })();
 
-  const [selectedCities] = useState(initialDraft.selectedCities || []);
+  const [selectedCities, setSelectedCities] = useState(initialDraft.selectedCities || []);
   const [formData, setFormData] = useState(initialDraft.formData || {});
   const [missingContext] = useState(!hasClientDraft({ selectedCities: initialDraft.selectedCities }));
   const isMultiAirport = selectedCities.length > 1;
@@ -167,6 +171,7 @@ const Agreement = () => {
   const [showReview, setShowReview] = useState(false);
   const [submittingAirports, setSubmittingAirports] = useState(false);
   const [submitError, setSubmitError] = useState("");
+  const [submitNotice, setSubmitNotice] = useState("");
   const [annexATemplate, setAnnexATemplate] = useState(null);
   const [sendNote, setSendNote] = useState(flow?.note || "");
   const [reviewBy, setReviewBy] = useState(flow?.reviewBy || "");
@@ -223,7 +228,10 @@ const Agreement = () => {
     selectedCities.find((c) => String(c.airport_id) === String(activeAirportId)) ||
     selectedCities[0] ||
     null;
-  const scopedCities = activeAirport ? [activeAirport] : selectedCities;
+  const scopedCities = useMemo(
+    () => (activeAirport ? [activeAirport] : selectedCities),
+    [activeAirport, selectedCities],
+  );
   const airportLabel =
     getSelectedAirportLabel(scopedCities) ||
     airportChipLabel(activeAirport) ||
@@ -291,8 +299,25 @@ const Agreement = () => {
 
   // Multi-airport copy tools for Annex A and Annex B
   const [copyModal, setCopyModal] = useState(null); // { kind: "A"|"B", mode: "from"|"to", sourceId, targetIds }
-  const [copiedFromByAirport, setCopiedFromByAirport] = useState({});
+  const [resetConfirmKind, setResetConfirmKind] = useState(null); // "A" | "B" | null
+  const [copyUndo, setCopyUndo] = useState(null); // { kind, srcLabel, entries: [{ id, annex, progress }] }
   const [copyTick, setCopyTick] = useState(0);
+
+  const ANNEX_DOC_KEY = { A: "annexA", B: "annexB" };
+  const EMPTY_ANNEX_B = {
+    selectedAircraftIds: [],
+    selectedAdditionalChargeIds: [],
+    otherAircraft: { name: "", region: "", mtow: "", limit: "" },
+  };
+
+  /** "Annex A copied from Kolkata (CCU)" notes that still need a review, per airport. */
+  const copyReviewNotes = (airportId) => {
+    const p = getAirportAgreementProgress(airportId);
+    const from = p.copiedFrom || {};
+    return Object.keys(from)
+      .filter((kind) => !p[ANNEX_DOC_KEY[kind]])
+      .map((kind) => `Annex ${kind} copied from ${from[kind]}`);
+  };
 
   const openCopyModal = (kind, mode) => {
     const others = selectedCities.filter((c) => String(c.airport_id) !== String(activeAirportId));
@@ -317,61 +342,83 @@ const Agreement = () => {
   const applyAgreementCopy = () => {
     if (!copyModal || !copyModal.sourceId || !copyModal.targetIds?.length) return;
     const { kind, sourceId, targetIds } = copyModal;
+    const docKey = ANNEX_DOC_KEY[kind];
     const srcAirport = selectedCities.find((c) => String(c.airport_id) === String(sourceId));
     const srcLabel = airportChipLabel(srcAirport) || "another airport";
+    const allA = readAnnexAStates();
+    const entries = targetIds.map((tid) => ({
+      id: tid,
+      annex:
+        kind === "A"
+          ? sliceAnnexAAirportState(allA, tid)
+          : getAnnexBSelections(tid, loadClientDraft()) || EMPTY_ANNEX_B,
+      progress: getAirportAgreementProgress(tid),
+    }));
 
     if (kind === "A") {
-      const srcState = sliceAnnexAAirportState(readAnnexAStates(), sourceId);
-      targetIds.forEach((tid) => {
-        persistAnnexAAirportState(tid, srcState);
-      });
-      if (activeAirportId != null) {
-        activateAnnexAAirportState(activeAirportId);
-      }
+      const srcState = sliceAnnexAAirportState(allA, sourceId);
+      targetIds.forEach((tid) => persistAnnexAAirportState(tid, srcState));
+      if (activeAirportId != null) activateAnnexAAirportState(activeAirportId);
     } else {
-      const srcB = getAnnexBSelections(sourceId, loadClientDraft()) || {
-        selectedAircraftIds: [],
-        selectedAdditionalChargeIds: [],
-        otherAircraft: { name: "", region: "", mtow: "", limit: "" },
-      };
-      targetIds.forEach((tid) => {
-        upsertAnnexBSelections(tid, srcB);
-      });
+      const srcB = getAnnexBSelections(sourceId, loadClientDraft()) || EMPTY_ANNEX_B;
+      targetIds.forEach((tid) => upsertAnnexBSelections(tid, srcB));
     }
 
-    setCopiedFromByAirport((prev) => {
-      const next = { ...prev };
-      targetIds.forEach((tid) => {
-        const k = String(tid);
-        next[k] = { ...(next[k] || {}), [kind]: srcLabel };
+    // A copied annex is unreviewed: reopen it at its first section.
+    entries.forEach(({ id, progress }) => {
+      const cursors = { ...(progress.sectionCursor || {}) };
+      delete cursors[docKey];
+      upsertAirportAgreementProgress(id, {
+        [docKey]: false,
+        ready: false,
+        sectionCursor: cursors,
+        copiedFrom: { ...(progress.copiedFrom || {}), [kind]: srcLabel },
       });
-      return next;
     });
+
+    setCopyUndo({ kind, srcLabel, entries });
     setCopyTick((n) => n + 1);
     refreshProgress();
     setCopyModal(null);
   };
 
+  const undoAgreementCopy = () => {
+    if (!copyUndo) return;
+    copyUndo.entries.forEach(({ id, annex, progress }) => {
+      if (copyUndo.kind === "A") persistAnnexAAirportState(id, annex || {});
+      else upsertAnnexBSelections(id, annex || EMPTY_ANNEX_B);
+      upsertAirportAgreementProgress(id, { ...progress, copiedFrom: progress.copiedFrom || {} });
+    });
+    if (copyUndo.kind === "A" && activeAirportId != null) {
+      activateAnnexAAirportState(activeAirportId);
+    }
+    setCopyUndo(null);
+    setCopyTick((n) => n + 1);
+    refreshProgress();
+  };
+
   const resetCurrentAnnex = (kind) => {
     if (activeAirportId == null) return;
-    if (!window.confirm(`Clear all Annex ${kind} selections for ${airportLabel}?`)) return;
+    setResetConfirmKind(kind);
+  };
+
+  const confirmResetCurrentAnnex = () => {
+    const kind = resetConfirmKind;
+    setResetConfirmKind(null);
+    if (!kind || activeAirportId == null) return;
     if (kind === "A") {
       persistAnnexAAirportState(activeAirportId, {});
       activateAnnexAAirportState(activeAirportId);
     } else {
-      upsertAnnexBSelections(activeAirportId, {
-        selectedAircraftIds: [],
-        selectedAdditionalChargeIds: [],
-        otherAircraft: { name: "", region: "", mtow: "", limit: "" },
-      });
+      upsertAnnexBSelections(activeAirportId, EMPTY_ANNEX_B);
     }
-    setCopiedFromByAirport((prev) => {
-      const k = String(activeAirportId);
-      if (!prev[k]?.[kind]) return prev;
-      const next = { ...prev, [k]: { ...prev[k] } };
-      delete next[k][kind];
-      return next;
-    });
+    const prev = getAirportAgreementProgress(activeAirportId);
+    if (prev.copiedFrom?.[kind]) {
+      const copiedFrom = { ...prev.copiedFrom };
+      delete copiedFrom[kind];
+      upsertAirportAgreementProgress(activeAirportId, { copiedFrom });
+    }
+    setCopyUndo(null);
     setCopyTick((n) => n + 1);
     refreshProgress();
   };
@@ -388,6 +435,13 @@ const Agreement = () => {
     if (nextMain && nextAnnexA && nextAnnexB) {
       patch.ready = true;
       if (!hasAnnexA) patch.annexA = true;
+    }
+    // Finishing a copied annex counts as reviewing it.
+    const kind = docKey === "annexA" ? "A" : docKey === "annexB" ? "B" : null;
+    if (kind && prev.copiedFrom?.[kind]) {
+      const copiedFrom = { ...prev.copiedFrom };
+      delete copiedFrom[kind];
+      patch.copiedFrom = copiedFrom;
     }
     upsertAirportAgreementProgress(activeAirportId, patch);
     refreshProgress();
@@ -451,6 +505,50 @@ const Agreement = () => {
     setShowReview(false);
     setActiveIndex(entryDoc);
     saveClientDraft({ activeAirportId: airportId });
+  };
+
+  const [removeAirportTarget, setRemoveAirportTarget] = useState(null);
+
+  /** Drop airports from this agreement (and from the admin draft batch on the next autosave). */
+  const dropAirports = (airportIds) => {
+    const drop = new Set(airportIds.map(String));
+    const remaining = selectedCities.filter((c) => !drop.has(String(c.airport_id)));
+    if (!remaining.length) return;
+    const without = (map) => {
+      const next = { ...(map || {}) };
+      drop.forEach((k) => delete next[k]);
+      return next;
+    };
+    const draft = loadClientDraft() || {};
+    saveClientDraft({
+      selectedCities: remaining,
+      agreementProgress: without(draft.agreementProgress),
+      annexBByAirport: without(draft.annexBByAirport),
+      customClausesByAirport: without(draft.customClausesByAirport),
+    });
+    if (flow) {
+      flow.submissionsByAirport = without(flow.submissionsByAirport);
+      setWorkflowSession({
+        ...(getWorkflowSession() || flow),
+        submissionsByAirport: flow.submissionsByAirport,
+      });
+    }
+    setFormData((prev) => without(prev));
+    setSelectedCities(remaining);
+    if (drop.has(String(activeAirportId))) {
+      const next = remaining[0].airport_id;
+      activateAnnexAAirportState(next);
+      setActiveAirportId(next);
+      setActiveIndex(entryDoc);
+    }
+    setCopyUndo(null);
+    refreshProgress();
+  };
+
+  const confirmRemoveAirport = () => {
+    const target = removeAirportTarget;
+    setRemoveAirportTarget(null);
+    if (target) dropAirports([target.airport_id]);
   };
 
   useEffect(() => {
@@ -531,7 +629,7 @@ const Agreement = () => {
         const airports = [];
         for (const airport of selectedCities) {
             const key = String(airport.airport_id);
-            if (isReviewFlow && getAirportAgreementProgress(airport.airport_id).submitted) continue;
+            if (getAirportAgreementProgress(airport.airport_id).submitted) continue;
             const payload = await airportPayload(airport, wfAircraftRef.current);
             airports.push({
                 key,
@@ -1555,8 +1653,10 @@ const Agreement = () => {
     };
 
     const runSubmitAirports = async (airportsToSubmit) => {
+        if (!airportsToSubmit?.length) return;
         setSubmittingAirports(true);
         setSubmitError("");
+        setSubmitNotice("");
         try {
             const results = await submitSghaForAirports(airportsToSubmit, {
                 formData,
@@ -1612,6 +1712,11 @@ const Agreement = () => {
                 setSubmitError(
                     `${failed.length} airport(s) failed. Fix and retry those rows.`,
                 );
+            } else {
+                setSubmitNotice(
+                    `Submitted ${airportsToSubmit.map(airportChipLabel).join(", ")}. ` +
+                        "Finish the other airports and submit them when ready.",
+                );
             }
         } catch (e) {
             setSubmitError(e?.response?.data?.message || e?.message || "Submit failed");
@@ -1627,11 +1732,12 @@ const Agreement = () => {
 
     // Annex A edits are saved to localStorage by the Annex A screen; recount changes when they land.
     useEffect(() => {
-        if (!isReviewFlow) return undefined;
+        if (!showChanges) return undefined;
         const onAnnexA = () => refreshProgress();
         window.addEventListener("annexAStatesUpdated", onAnnexA);
         return () => window.removeEventListener("annexAStatesUpdated", onAnnexA);
-    }, [isReviewFlow]);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showChanges]);
 
     const clauseTexts = useMemo(
         () => (Array.isArray(annexATemplate) ? annexAClauseTexts(annexATemplate) : {}),
@@ -1640,12 +1746,12 @@ const Agreement = () => {
 
     /** Client changes per airport compared with what IndoThai sent: { [airportId]: { annexA, annexB, total } } */
     const reviewChanges = useMemo(() => {
-        if (!isReviewFlow || !Array.isArray(annexATemplate)) return {};
+        if (!showChanges || !Array.isArray(annexATemplate)) return {};
         const all = readAnnexAStates();
         const result = {};
         selectedCities.forEach((city) => {
             const key = String(city.airport_id);
-            const base = flow.baselineByAirport?.[key];
+            const base = flow?.baselineByAirport?.[key];
             if (!base) return;
             const state = sliceAnnexAAirportState(all, city.airport_id);
             const annexA = diffKeys(
@@ -1660,7 +1766,7 @@ const Agreement = () => {
         });
         return result;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isReviewFlow, annexATemplate, selectedCities, progressTick, activeIndex, showReview, showAnnexASummary]);
+    }, [showChanges, annexATemplate, selectedCities, progressTick, activeIndex, showReview, showAnnexASummary]);
 
     const airportChangeBadge = (airportId) => {
         const c = reviewChanges[String(airportId)];
@@ -1703,13 +1809,15 @@ const Agreement = () => {
         navigate(route, { replace: true, state });
     };
 
-    const runSendToClient = async () => {
+    const runSendToClient = async (airportsToSend) => {
+        if (!airportsToSend?.length) return;
         setSubmittingAirports(true);
         setSubmitError("");
+        setSubmitNotice("");
         await stopWorkflowAutosave();
         try {
             const airports = [];
-            for (const airport of selectedCities) {
+            for (const airport of airportsToSend) {
                 const payload = await airportPayload(airport);
                 airports.push({
                     submission_id: flow.submissionsByAirport?.[String(airport.airport_id)] || null,
@@ -1727,7 +1835,19 @@ const Agreement = () => {
                 airports,
                 actor_name: username,
             });
-            finishFlow(WORKFLOW_ROUTES.adminInbox, { justSent: flow.client?.name || true });
+            if (airportsToSend.length >= selectedCities.length) {
+                finishFlow(WORKFLOW_ROUTES.adminInbox, { justSent: flow.client?.name || true });
+                return;
+            }
+            // Sent rows left the draft; keep working on the rest.
+            const left = selectedCities.length - airportsToSend.length;
+            dropAirports(airportsToSend.map((a) => a.airport_id));
+            setSubmitNotice(
+                `Sent ${airportsToSend.map(airportChipLabel).join(", ")} to ${flow.client?.name || "the client"}. ` +
+                    `${left} airport${left > 1 ? "s" : ""} still in this draft.`,
+            );
+            wfSignatureRef.current = "";
+            wfStoppedRef.current = false;
         } catch (e) {
             wfStoppedRef.current = false;
             setSubmitError(e?.response?.data?.message || e?.message || "Send failed");
@@ -1737,8 +1857,10 @@ const Agreement = () => {
     };
 
     const runSubmitReview = async (airportsToSubmit) => {
+        if (!airportsToSubmit?.length) return;
         setSubmittingAirports(true);
         setSubmitError("");
+        setSubmitNotice("");
         await stopWorkflowAutosave();
         try {
             for (const airport of airportsToSubmit) {
@@ -1776,6 +1898,13 @@ const Agreement = () => {
             if (allSubmitted) {
                 finishFlow(WORKFLOW_ROUTES.clientInbox, { justSubmitted: true });
             } else {
+                const left = selectedCities.filter(
+                    (c) => !getAirportAgreementProgress(c.airport_id).submitted,
+                ).length;
+                setSubmitNotice(
+                    `Submitted ${airportsToSubmit.map(airportChipLabel).join(", ")} to IndoThai. ` +
+                        `${left} airport${left > 1 ? "s" : ""} left — your progress on them is saved.`,
+                );
                 wfStoppedRef.current = false;
             }
         } catch (e) {
@@ -1839,20 +1968,38 @@ const Agreement = () => {
                             const prog = getAirportAgreementProgress(airport.airport_id);
                             const active =
                                 String(airport.airport_id) === String(activeAirportId);
+                            const copyNotes = copyReviewNotes(airport.airport_id);
+                            const canRemove = !isReviewFlow && !prog.submitted;
                             return (
-                                <button
-                                    key={airport.airport_id}
-                                    type="button"
-                                    className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
-                                      active ? "btn-warning" : "btn-outline-secondary"
-                                    }`}
-                                    onClick={() => switchAirport(airport.airport_id)}
-                                >
-                                    <i className={`pi ${prog.ready ? "pi-check" : "pi-map-marker"}`} />
-                                    {airportChipLabel(airport)}
-                                    <ProgressDots progress={prog} hasAnnexA={hasAnnexA} />
-                                    {airportChangeBadge(airport.airport_id)}
-                                </button>
+                                <span key={airport.airport_id} className="btn-group btn-group-sm">
+                                    <button
+                                        type="button"
+                                        className={`btn btn-sm d-inline-flex align-items-center gap-1 ${
+                                          active ? "btn-warning" : "btn-outline-secondary"
+                                        }`}
+                                        title={copyNotes.length ? `${copyNotes.join(" · ")} — needs review` : undefined}
+                                        onClick={() => switchAirport(airport.airport_id)}
+                                    >
+                                        <i className={`pi ${prog.ready ? "pi-check" : "pi-map-marker"}`} />
+                                        {airportChipLabel(airport)}
+                                        <ProgressDots progress={prog} hasAnnexA={hasAnnexA} />
+                                        {copyNotes.length > 0 && (
+                                            <i className="pi pi-exclamation-circle text-danger" aria-label="Copied, needs review" />
+                                        )}
+                                        {airportChangeBadge(airport.airport_id)}
+                                    </button>
+                                    {canRemove && (
+                                        <button
+                                            type="button"
+                                            className={`btn btn-sm ${active ? "btn-warning" : "btn-outline-secondary"}`}
+                                            title={`Remove ${airportChipLabel(airport)}`}
+                                            aria-label={`Remove ${airportChipLabel(airport)}`}
+                                            onClick={() => setRemoveAirportTarget(airport)}
+                                        >
+                                            <i className="pi pi-times" style={{ fontSize: "0.7rem" }} />
+                                        </button>
+                                    )}
+                                </span>
                             );
                         })
                     )}
@@ -1899,16 +2046,21 @@ const Agreement = () => {
                     <h5 className="mb-2">Send to {flow.client?.name || "client"}</h5>
                     <p className="text-muted mb-3">
                         These selections become IndoThai's proposal. The client reviews them,
-                        changes what they need and submits back to you. Each airport is its own SGHA.
+                        changes what they need and submits back to you. Each airport is its own SGHA:
+                        send the finished ones now and the rest stay in this draft.
                     </p>
                     {submitError && (
                         <div className="alert alert-danger py-2">{submitError}</div>
+                    )}
+                    {submitNotice && (
+                        <div className="alert alert-success py-2">{submitNotice}</div>
                     )}
                     <div className="d-flex flex-column gap-2 mb-3">
                         {selectedCities.map((airport) => {
                             const prog = getAirportAgreementProgress(airport.airport_id);
                             const ready = isAirportReady(airport.airport_id);
                             const clauseCount = listIndoThaiClauses(airport.airport_id).length;
+                            const copyNotes = copyReviewNotes(airport.airport_id);
                             return (
                                 <div
                                     key={`send-${airport.airport_id}`}
@@ -1920,6 +2072,23 @@ const Agreement = () => {
                                         <div className="text-muted small">
                                             {ready ? "Ready to send" : "Not finished — open the airport to continue"}
                                         </div>
+                                        {reviewChanges[String(airport.airport_id)] && (
+                                            <div className="text-muted small">
+                                                {reviewChanges[String(airport.airport_id)].total ? (
+                                                    <>
+                                                        {airportChangeBadge(airport.airport_id)} since last sent
+                                                    </>
+                                                ) : (
+                                                    "No changes since last sent"
+                                                )}
+                                            </div>
+                                        )}
+                                        {copyNotes.map((note) => (
+                                            <div key={note} className="small text-danger">
+                                                <i className="pi pi-exclamation-circle me-1" />
+                                                {note} — needs review
+                                            </div>
+                                        ))}
                                         {clauseCount > 0 && (
                                             <div className="text-muted small">
                                                 {clauseCount} IndoThai custom clause
@@ -1927,14 +2096,35 @@ const Agreement = () => {
                                             </div>
                                         )}
                                     </div>
-                                    {!ready && (
-                                        <Button
-                                            label="Continue"
-                                            size="small"
-                                            outlined
-                                            onClick={() => continueAirport(airport.airport_id)}
-                                        />
-                                    )}
+                                    <div className="d-flex gap-2">
+                                        {selectedCities.length > 1 && (
+                                            <Button
+                                                label="Remove"
+                                                size="small"
+                                                text
+                                                severity="danger"
+                                                disabled={submittingAirports}
+                                                onClick={() => setRemoveAirportTarget(airport)}
+                                            />
+                                        )}
+                                        {ready ? (
+                                            <Button
+                                                label="Send this airport"
+                                                size="small"
+                                                outlined
+                                                severity="warning"
+                                                disabled={submittingAirports || (!annexATemplate && hasAnnexA)}
+                                                onClick={() => runSendToClient([airport])}
+                                            />
+                                        ) : (
+                                            <Button
+                                                label="Continue"
+                                                size="small"
+                                                outlined
+                                                onClick={() => continueAirport(airport.airport_id)}
+                                            />
+                                        )}
+                                    </div>
                                 </div>
                             );
                         })}
@@ -1973,18 +2163,28 @@ const Agreement = () => {
                             severity="secondary"
                             onClick={() => setShowReview(false)}
                         />
-                        <Button
-                            label={`Send to client (${selectedCities.length})`}
-                            icon="pi pi-send"
-                            severity="warning"
-                            loading={submittingAirports}
-                            disabled={
-                                submittingAirports ||
-                                (!annexATemplate && hasAnnexA) ||
-                                selectedCities.some((c) => !isAirportReady(c.airport_id))
-                            }
-                            onClick={runSendToClient}
-                        />
+                        {(() => {
+                            const readyCities = selectedCities.filter((c) => isAirportReady(c.airport_id));
+                            const allReady = readyCities.length === selectedCities.length;
+                            return (
+                                <Button
+                                    label={
+                                        allReady
+                                            ? `Send to client (${readyCities.length})`
+                                            : `Send ${readyCities.length} ready of ${selectedCities.length}`
+                                    }
+                                    icon="pi pi-send"
+                                    severity="warning"
+                                    loading={submittingAirports}
+                                    disabled={
+                                        submittingAirports ||
+                                        (!annexATemplate && hasAnnexA) ||
+                                        !readyCities.length
+                                    }
+                                    onClick={() => runSendToClient(readyCities)}
+                                />
+                            );
+                        })()}
                     </div>
                 </div>
             ) : showReview && isReviewFlow ? (
@@ -1992,9 +2192,13 @@ const Agreement = () => {
                     <h5 className="mb-2">Review and submit</h5>
                     <p className="text-muted mb-3">
                         Send your changes back to IndoThai. An airport with no changes is accepted as they sent it.
+                        You can submit airports one at a time — the rest keep your progress.
                     </p>
                     {submitError && (
                         <div className="alert alert-danger py-2">{submitError}</div>
+                    )}
+                    {submitNotice && (
+                        <div className="alert alert-success py-2">{submitNotice}</div>
                     )}
                     <div className="table-responsive mb-3">
                         <table className="table table-sm align-middle mb-0">
@@ -2058,6 +2262,12 @@ const Agreement = () => {
                                                       : changed
                                                         ? `${(c?.total || 0) + clauseCount} change(s)`
                                                         : "No changes"}
+                                                {!prog.submitted &&
+                                                    copyReviewNotes(airport.airport_id).map((note) => (
+                                                        <div key={note} className="text-danger">
+                                                            {note} — needs review
+                                                        </div>
+                                                    ))}
                                             </td>
                                             <td className="text-end">
                                                 {prog.submitted ? (
@@ -2097,19 +2307,23 @@ const Agreement = () => {
                             const left = selectedCities.filter(
                                 (c) => !getAirportAgreementProgress(c.airport_id).submitted,
                             );
+                            const readyLeft = left.filter((c) => isAirportReady(c.airport_id));
                             return (
                                 <Button
-                                    label={`Submit all (${left.length})`}
+                                    label={
+                                        readyLeft.length === left.length
+                                            ? `Submit all (${left.length})`
+                                            : `Submit ${readyLeft.length} ready of ${left.length}`
+                                    }
                                     icon="pi pi-send"
                                     severity="warning"
                                     loading={submittingAirports}
                                     disabled={
                                         submittingAirports ||
                                         (!annexATemplate && hasAnnexA) ||
-                                        !left.length ||
-                                        left.some((c) => !isAirportReady(c.airport_id))
+                                        !readyLeft.length
                                     }
-                                    onClick={() => runSubmitReview(left)}
+                                    onClick={() => runSubmitReview(readyLeft)}
                                 />
                             );
                         })()}
@@ -2119,15 +2333,20 @@ const Agreement = () => {
                 <div className="border rounded p-3 mb-3 bg-white">
                     <h5 className="mb-2">Review & submit</h5>
                     <p className="text-muted mb-3">
-                        Each airport becomes its own Pending submission. Submit all when every airport is ready, or submit one at a time.
+                        Each airport becomes its own Pending submission. Submit the ready ones now
+                        and come back for the rest, or remove an airport you no longer need.
                     </p>
                     {submitError && (
                         <div className="alert alert-danger py-2">{submitError}</div>
                     )}
+                    {submitNotice && (
+                        <div className="alert alert-success py-2">{submitNotice}</div>
+                    )}
                     <div className="d-flex flex-column gap-2 mb-3">
                         {selectedCities.map((airport) => {
                             const prog = getAirportAgreementProgress(airport.airport_id);
-                            const ready = !!(prog.ready || (prog.main && prog.annexB && (!hasAnnexA || prog.annexA)));
+                            const ready = isAirportReady(airport.airport_id);
+                            const copyNotes = prog.submitted ? [] : copyReviewNotes(airport.airport_id);
                             return (
                                 <div
                                     key={`review-${airport.airport_id}`}
@@ -2143,6 +2362,12 @@ const Agreement = () => {
                                                   ? "Ready to submit"
                                                   : "Not finished — open the airport tab to continue"}
                                         </div>
+                                        {copyNotes.map((note) => (
+                                            <div key={note} className="small text-danger">
+                                                <i className="pi pi-exclamation-circle me-1" />
+                                                {note} — needs review
+                                            </div>
+                                        ))}
                                         {(() => {
                                             const clauseCount = listClientPendingClauses(
                                               airport.airport_id,
@@ -2165,6 +2390,16 @@ const Agreement = () => {
                                         })()}
                                     </div>
                                     <div className="d-flex gap-2">
+                                        {!prog.submitted && selectedCities.length > 1 && (
+                                            <Button
+                                                label="Remove"
+                                                size="small"
+                                                text
+                                                severity="danger"
+                                                disabled={submittingAirports}
+                                                onClick={() => setRemoveAirportTarget(airport)}
+                                            />
+                                        )}
                                         {!ready && !prog.submitted && (
                                             <Button
                                                 label="Continue"
@@ -2194,36 +2429,23 @@ const Agreement = () => {
                             severity="secondary"
                             onClick={() => setShowReview(false)}
                         />
-                        <Button
-                            label="Submit all ready"
-                            icon="pi pi-send"
-                            severity="warning"
-                            loading={submittingAirports}
-                            disabled={
-                                submittingAirports ||
-                                selectedCities.some((c) => {
-                                    const p = getAirportAgreementProgress(
-                                      c.airport_id,
-                                    );
-                                    return !p.ready && !p.submitted;
-                                }) ||
-                                selectedCities.every((c) =>
-                                    getAirportAgreementProgress(c.airport_id)
-                                      .submitted,
-                                )
-                            }
-                            onClick={() => {
-                                const readyCities = selectedCities.filter(
-                                  (c) => {
-                                    const p = getAirportAgreementProgress(
-                                      c.airport_id,
-                                    );
-                                    return !!p.ready && !p.submitted;
-                                  },
-                                );
-                                runSubmitAirports(readyCities);
-                            }}
-                        />
+                        {(() => {
+                            const readyCities = selectedCities.filter(
+                                (c) =>
+                                    isAirportReady(c.airport_id) &&
+                                    !getAirportAgreementProgress(c.airport_id).submitted,
+                            );
+                            return (
+                                <Button
+                                    label={`Submit all ready (${readyCities.length})`}
+                                    icon="pi pi-send"
+                                    severity="warning"
+                                    loading={submittingAirports}
+                                    disabled={submittingAirports || !readyCities.length}
+                                    onClick={() => runSubmitAirports(readyCities)}
+                                />
+                            );
+                        })()}
                     </div>
                 </div>
             ) : (
@@ -2235,7 +2457,11 @@ const Agreement = () => {
             />
             {isMultiAirport && (activeIndex === DOC_ANNEX_A || activeIndex === DOC_ANNEX_B) && (() => {
                 const kind = activeIndex === DOC_ANNEX_A ? "A" : "B";
-                const copiedFrom = copiedFromByAirport[String(activeAirportId)]?.[kind];
+                const activeProg = getAirportAgreementProgress(activeAirportId);
+                const copiedFrom = activeProg[ANNEX_DOC_KEY[kind]]
+                    ? null
+                    : activeProg.copiedFrom?.[kind];
+                const undoHere = copyUndo?.kind === kind ? copyUndo : null;
                 return (
                     <>
                         <div className="sgha-copybar">
@@ -2269,9 +2495,40 @@ const Agreement = () => {
                                 onClick={() => resetCurrentAnnex(kind)}
                             />
                         </div>
+                        {undoHere && (
+                            <div className="sgha-copy-banner d-flex flex-wrap align-items-center gap-2">
+                                <span>
+                                    Copied Annex {kind} from <strong>{undoHere.srcLabel}</strong> to{" "}
+                                    {undoHere.entries.length} airport{undoHere.entries.length > 1 ? "s" : ""}.
+                                    Each one has to be reviewed before it can be sent.
+                                </span>
+                                <span className="ms-auto d-inline-flex gap-1">
+                                    <Button
+                                        type="button"
+                                        size="small"
+                                        text
+                                        severity="warning"
+                                        label="Undo copy"
+                                        icon="pi pi-undo"
+                                        onClick={undoAgreementCopy}
+                                    />
+                                    <Button
+                                        type="button"
+                                        size="small"
+                                        text
+                                        severity="secondary"
+                                        icon="pi pi-times"
+                                        aria-label="Dismiss"
+                                        onClick={() => setCopyUndo(null)}
+                                    />
+                                </span>
+                            </div>
+                        )}
                         {copiedFrom && (
                             <div className="sgha-copy-banner">
-                                Copied from <strong>{copiedFrom}</strong>. Edit anything that differs at <strong>{airportLabel}</strong>.
+                                <i className="pi pi-exclamation-circle me-1" />
+                                Copied from <strong>{copiedFrom}</strong> — needs review. Go through each section
+                                and change anything that differs at <strong>{airportLabel}</strong>.
                             </div>
                         )}
                     </>
@@ -2371,11 +2628,12 @@ const Agreement = () => {
                                       formData={formData}
                                       onSectionCursorChange={refreshProgress}
                                       reviewBaseline={
-                                        isReviewFlow
-                                          ? flow.baselineByAirport?.[String(activeAirportId)]
+                                        showChanges
+                                          ? flow?.baselineByAirport?.[String(activeAirportId)]
                                               ?.checkbox_selections || null
                                           : null
                                       }
+                                      reviewAudience={isAdminFlow ? "admin" : "client"}
                                       lockServiceTypes={isReviewFlow}
                                       hideIntro={isReviewFlow}
                                     />
@@ -2408,8 +2666,12 @@ const Agreement = () => {
                                         isReviewFlow
                                           ? flow.baselineByAirport?.[String(activeAirportId)]
                                               ?.aircraft_ids || []
-                                          : null
+                                          : showChanges
+                                            ? flow?.baselineByAirport?.[String(activeAirportId)]
+                                                ?.aircraft_ids || null
+                                            : null
                                       }
+                                      keepOwnAircraft={isReviewFlow}
                                     />
 
                                     </motion.div>
@@ -2438,12 +2700,15 @@ const Agreement = () => {
                                             label={`Back to ${DOC_META[prevDoc].label}`}
                                         />
                                     )}
-                                    {isReviewFlow && (
+                                    {showChanges && reviewChanges[String(activeAirportId)] && (
                                         <span className="text-muted small ms-auto">
                                             {airportChipLabel(activeAirport)}:{" "}
                                             {reviewChanges[String(activeAirportId)]?.total ? (
                                                 <>
-                                                    {airportChangeBadge(activeAirportId)} compared with IndoThai's version
+                                                    {airportChangeBadge(activeAirportId)}{" "}
+                                                    {isAdminFlow
+                                                        ? "since last sent to the client"
+                                                        : "compared with IndoThai's version"}
                                                 </>
                                             ) : (
                                                 "no changes yet"
@@ -2855,6 +3120,60 @@ const Agreement = () => {
                         </div>
                     );
                 })()}
+            </Dialog>
+
+            <Dialog
+                header={`Reset Annex ${resetConfirmKind || ""}`}
+                visible={!!resetConfirmKind}
+                style={{ width: "min(420px, 94vw)" }}
+                onHide={() => setResetConfirmKind(null)}
+                footer={
+                    <div className="d-flex justify-content-end gap-2">
+                        <Button
+                            label="Cancel"
+                            outlined
+                            severity="secondary"
+                            onClick={() => setResetConfirmKind(null)}
+                        />
+                        <Button
+                            label="Clear selections"
+                            severity="danger"
+                            onClick={confirmResetCurrentAnnex}
+                        />
+                    </div>
+                }
+            >
+                <p className="mb-0">
+                    Clear all Annex {resetConfirmKind} selections for <strong>{airportLabel}</strong>?
+                </p>
+            </Dialog>
+
+            <Dialog
+                header="Remove airport"
+                visible={!!removeAirportTarget}
+                style={{ width: "min(440px, 94vw)" }}
+                onHide={() => setRemoveAirportTarget(null)}
+                footer={
+                    <div className="d-flex justify-content-end gap-2">
+                        <Button
+                            label="Keep it"
+                            outlined
+                            severity="secondary"
+                            onClick={() => setRemoveAirportTarget(null)}
+                        />
+                        <Button
+                            label="Remove airport"
+                            severity="danger"
+                            onClick={confirmRemoveAirport}
+                        />
+                    </div>
+                }
+            >
+                <p className="mb-0">
+                    Remove <strong>{airportChipLabel(removeAirportTarget)}</strong> from this
+                    agreement? Its selections and custom clauses are discarded. The other airports
+                    are not affected.
+                </p>
             </Dialog>
         </>
     );

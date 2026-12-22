@@ -142,7 +142,13 @@ export function SectionChangeSummary({ changes, compact = false }) {
   );
 }
 
-export function SghaChangeLegend({ added = 0, removed = 0 }) {
+export function SghaChangeLegend({
+  added = 0,
+  removed = 0,
+  baseLabel = "Ticked by IndoThai",
+  addedLabel = "Added by you",
+  removedLabel = "Unchecked",
+}) {
   const swatch = (c, filled) => (
     <span
       style={{
@@ -159,13 +165,13 @@ export function SghaChangeLegend({ added = 0, removed = 0 }) {
   return (
     <div className="d-flex flex-wrap align-items-center gap-3 small mb-2 px-1">
       <span className="d-inline-flex align-items-center gap-1">
-        <i className="pi pi-check-square text-primary" /> Ticked by IndoThai
+        <i className="pi pi-check-square text-primary" /> {baseLabel}
       </span>
       <span className="d-inline-flex align-items-center gap-1">
-        {swatch(ADD, true)} Added by you
+        {swatch(ADD, true)} {addedLabel}
       </span>
       <span className="d-inline-flex align-items-center gap-1">
-        {swatch(REM, true)} Unchecked
+        {swatch(REM, true)} {removedLabel}
       </span>
       <span className="ms-auto text-muted">
         {total ? (

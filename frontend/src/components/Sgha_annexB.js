@@ -73,6 +73,7 @@ const Sgha_annexB = ({
   airportId = null,
   onSectionCursorChange = null,
   reviewBaselineAircraftIds = null,
+  keepOwnAircraft = false,
 }) => {
   const { role, roleId, userId, username } = useAuth();
   const [showPrices, setShowPrices] = useState(role !== "Client");
@@ -195,7 +196,13 @@ const Sgha_annexB = ({
   // State for aircraft options
   const [aircraftOptions, setAircraftOptions] = useState([]);
   const [loadingAircraftOptions, setLoadingAircraftOptions] = useState(false);
+  // Picks already saved (or copied) for this airport win over the details-form seed.
+  // Seeding state from them avoids a mount-time save of the seed clobbering the draft.
+  const [storedAnnexB] = useState(() => getAnnexBSelections(selectedCities[0]?.airport_id));
   const [selectedAircraftIds, setSelectedAircraftIds] = useState(() => {
+    if (Array.isArray(storedAnnexB?.selectedAircraftIds)) {
+      return storedAnnexB.selectedAircraftIds.map(String);
+    }
     const airportId = selectedCities[0]?.airport_id;
     return airportId != null
       ? getSelectedAircraftIds(formData?.[airportId] || {})
@@ -205,11 +212,22 @@ const Sgha_annexB = ({
   // "Other" aircraft typed by the client here. Kept in the submission only (never added
   // to the aircraft catalog); admin sees it in submission details and adds it by hand.
   const otherSeed = (firstAirportId != null && formData?.[firstAirportId]) || {};
-  const [otherAircraft, setOtherAircraft] = useState({
-    name: otherSeed.custom_aircraft_text || "",
-    region: otherSeed.custom_aircraft_region || "",
-    mtow: otherSeed.custom_aircraft_mtow || "",
-    limit: otherSeed.custom_aircraft_limit || "",
+  const [otherAircraft, setOtherAircraft] = useState(() => {
+    const src =
+      storedAnnexB?.otherAircraft && typeof storedAnnexB.otherAircraft === "object"
+        ? storedAnnexB.otherAircraft
+        : {
+            name: otherSeed.custom_aircraft_text,
+            region: otherSeed.custom_aircraft_region,
+            mtow: otherSeed.custom_aircraft_mtow,
+            limit: otherSeed.custom_aircraft_limit,
+          };
+    return {
+      name: src.name || "",
+      region: src.region || "",
+      mtow: src.mtow || "",
+      limit: src.limit || "",
+    };
   });
   const otherSeedKey = [
     otherSeed.custom_aircraft_text,
@@ -217,7 +235,10 @@ const Sgha_annexB = ({
     otherSeed.custom_aircraft_mtow,
     otherSeed.custom_aircraft_limit,
   ].join("\u0001");
+  const lastOtherSeedKey = useRef(otherSeedKey);
   useEffect(() => {
+    if (lastOtherSeedKey.current === otherSeedKey) return;
+    lastOtherSeedKey.current = otherSeedKey;
     setOtherAircraft({
       name: otherSeed.custom_aircraft_text || "",
       region: otherSeed.custom_aircraft_region || "",
@@ -274,19 +295,28 @@ const Sgha_annexB = ({
     return homeList.length ? homeList : null;
   };
 
+  // Keyed by value: the parent rebuilds selectedCities every render, and re-syncing
+  // then would wipe aircraft ticked (or copied) on this page.
+  const formAircraftKey = (() => {
+    const airportId = selectedCities[0]?.airport_id;
+    return airportId != null
+      ? getSelectedAircraftIds(formData?.[airportId] || {}).map(String).join(",")
+      : "";
+  })();
+  const lastFormAircraftKey = useRef(formAircraftKey);
   useEffect(() => {
     // Review mode keeps the client's own ticks. The details-form list is only the
     // starting proposal, and copying it again would wipe an aircraft they added.
-    if (Array.isArray(reviewBaselineAircraftIds)) return;
-    const airportId = selectedCities[0]?.airport_id;
-    const ids =
-      airportId != null ? getSelectedAircraftIds(formData?.[airportId] || {}) : [];
+    if (keepOwnAircraft) return;
+    if (lastFormAircraftKey.current === formAircraftKey) return;
+    lastFormAircraftKey.current = formAircraftKey;
+    const ids = formAircraftKey ? formAircraftKey.split(",") : [];
     setSelectedAircraftIds((prev) => {
       const same =
         prev.length === ids.length && prev.every((id, i) => String(id) === String(ids[i]));
       return same ? prev : ids;
     });
-  }, [selectedCities, formData, reviewBaselineAircraftIds]);
+  }, [formAircraftKey, keepOwnAircraft]);
 
   // State for additional charges
   const [additionalCharges, setAdditionalCharges] = useState([]);
@@ -300,11 +330,17 @@ const Sgha_annexB = ({
     return Array.isArray(ids) ? ids : [];
   })();
   const savedAdditionalChargeKey = savedAdditionalChargeIds.join(",");
-  const [selectedAdditionalChargeIds, setSelectedAdditionalChargeIds] =
-    useState(savedAdditionalChargeIds);
+  const [selectedAdditionalChargeIds, setSelectedAdditionalChargeIds] = useState(() =>
+    Array.isArray(storedAnnexB?.selectedAdditionalChargeIds)
+      ? storedAnnexB.selectedAdditionalChargeIds.map(String)
+      : savedAdditionalChargeIds,
+  );
 
   // Edit sessions can load formData after mount; take the saved ticks once they arrive.
+  const lastAdditionalChargeKey = useRef(savedAdditionalChargeKey);
   useEffect(() => {
+    if (lastAdditionalChargeKey.current === savedAdditionalChargeKey) return;
+    lastAdditionalChargeKey.current = savedAdditionalChargeKey;
     if (!savedAdditionalChargeKey) return;
     setSelectedAdditionalChargeIds(savedAdditionalChargeKey.split(","));
   }, [savedAdditionalChargeKey]);

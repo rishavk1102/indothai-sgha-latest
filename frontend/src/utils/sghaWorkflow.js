@@ -396,7 +396,9 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     const other = formData[airportId];
     annexBByAirport[String(airportId)] = {
       selectedAircraftIds: aircraftIds,
-      selectedAdditionalChargeIds: [],
+      selectedAdditionalChargeIds: Array.isArray(other.selected_additional_charge_ids)
+        ? other.selected_additional_charge_ids.map(String)
+        : [],
       otherAircraft: {
         name: other.custom_aircraft_text || "",
         region: other.custom_aircraft_region || "",
@@ -409,6 +411,8 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
       .filter((row) => row && row.status !== "withdrawn")
       .map(clauseFromServer)
       .filter(Boolean);
+    // A never-sent admin draft has nothing to compare against.
+    if (mode !== "review" && !record.workflow?.sent_at) return;
     const baseline = record.workflow?.baseline || {};
     baselineByAirport[String(airportId)] = {
       checkbox_selections: baseline.checkbox_selections || record.checkbox_selections,
@@ -440,6 +444,50 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     );
   }
 
+  // Recalled SGHAs were already completed and sent, so keep all three docs unlocked
+  // for editing instead of forcing the admin to click through every section again.
+  // The section cursors must be fully unlocked too, or the pagers stay pinned at
+  // the Parties intro ("Continue to Article 1") and the doc gates block navigation.
+  // Only maxUnlocked is raised; pageIndex is kept so the draft reopens where the
+  // admin left it (the pager clamps it once the template loads).
+  const agreementProgress =
+    saved?.agreementProgress && typeof saved.agreementProgress === "object"
+      ? { ...saved.agreementProgress }
+      : {};
+  if (mode !== "review") {
+    records.forEach((record, index) => {
+      if (!record.workflow?.sent_at) return;
+      const key = String(selectedCities[index]?.airport_id ?? "");
+      if (!key) return;
+      const prev = agreementProgress[key] || {};
+      const prevCursors =
+        prev.sectionCursor && typeof prev.sectionCursor === "object"
+          ? prev.sectionCursor
+          : {};
+      const seed = (docKey) => ({
+        ...(prevCursors[docKey] || {}),
+        maxUnlocked: Number.MAX_SAFE_INTEGER,
+        totalPages: Math.max(
+          Number(prevCursors[docKey]?.totalPages) || 0,
+          Number.MAX_SAFE_INTEGER,
+        ),
+      });
+      agreementProgress[key] = {
+        ...prev,
+        main: true,
+        annexA: true,
+        annexB: true,
+        ready: true,
+        sectionCursor: {
+          ...prevCursors,
+          main: seed("main"),
+          annexA: seed("annexA"),
+          annexB: seed("annexB"),
+        },
+      };
+    });
+  }
+
   saveClientDraft({
     selectedCities,
     formData,
@@ -449,10 +497,7 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     stage: "agreement",
     agreementIndex,
     activeAirportId: savedAirportId,
-    agreementProgress:
-      saved?.agreementProgress && typeof saved.agreementProgress === "object"
-        ? saved.agreementProgress
-        : {},
+    agreementProgress,
     annexBByAirport,
     customClausesByAirport,
     editingSubmissionId: null,

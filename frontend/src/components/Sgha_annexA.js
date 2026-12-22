@@ -106,6 +106,7 @@ const Sgha_annexA = ({
   airports = [],
   formData = null,
   reviewBaseline = null,
+  reviewAudience = "client",
   lockServiceTypes = false,
   hideIntro = false,
 }) => {
@@ -490,10 +491,7 @@ const Sgha_annexA = ({
 
   // Save checkbox states to localStorage (scoped per airport when airportId is set)
   const saveCheckboxStates = useCallback((statesToSave = null) => {
-    if (isSavingRef.current) {
-      console.log("[Annex A] Already saving, skipping...");
-      return; // Prevent recursive saves
-    }
+    // Never skip a write: a skipped save loses the user's latest tick.
     isSavingRef.current = true;
     try {
       const states = statesToSave || checkboxStatesRef.current;
@@ -593,17 +591,7 @@ const Sgha_annexA = ({
       return;
     }
 
-    // Skip if we're already saving (prevents infinite loops)
-    if (isSavingRef.current) {
-      return;
-    }
-
-    // Debounce saves to avoid too many localStorage writes
-    const timeoutId = setTimeout(() => {
-      if (!isSavingRef.current) {
-        saveCheckboxStates();
-      }
-    }, 100); // Reduced debounce time for faster updates
+    const timeoutId = setTimeout(() => saveCheckboxStates(), 100);
 
     return () => clearTimeout(timeoutId);
   }, [checkboxStates, saveCheckboxStates]);
@@ -2166,14 +2154,26 @@ const Sgha_annexA = ({
 
       {reviewBaseline && (
         <>
-          <div className="alert alert-info py-2 mb-2">
-            IndoThai prepared this SGHA for you. The ticks are their proposal.
-            Tick or untick anything that should change. Every change is
-            highlighted and sent back to IndoThai.
-          </div>
+          {reviewAudience === "admin" ? (
+            <div className="alert alert-info py-2 mb-2">
+              This SGHA was already sent to the client. Anything you tick or
+              untick now is highlighted against the version they last received.
+            </div>
+          ) : (
+            <div className="alert alert-info py-2 mb-2">
+              IndoThai prepared this SGHA for you. The ticks are their proposal.
+              Tick or untick anything that should change. Every change is
+              highlighted and sent back to IndoThai.
+            </div>
+          )}
           <SghaChangeLegend
             added={reviewDiff?.added.length || 0}
             removed={reviewDiff?.removed.length || 0}
+            {...(reviewAudience === "admin" && {
+              baseLabel: "Ticked when last sent",
+              addedLabel: "Added since sent",
+              removedLabel: "Unchecked since sent",
+            })}
           />
         </>
       )}
@@ -2193,7 +2193,7 @@ const Sgha_annexA = ({
             maxUnlockedIndex={annexAPager.maxUnlocked}
             docLabel="Annex A"
             layout="sidebar"
-            intro={hideIntro ? null : serviceTypesIntro}
+            intro={null}
             onSelect={(index) => {
               annexAPager.goTo(index);
               setTimeout(
@@ -2219,6 +2219,41 @@ const Sgha_annexA = ({
             {currentAnnexAPage ? (
               <Card className="h-auto border-0 shadow-0">
                 <Card.Body>
+                  {!hideIntro && (
+                    <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 px-3 py-2 mb-3 border rounded bg-light">
+                      <span className="small fw-semibold text-muted text-uppercase">
+                        Service types
+                      </span>
+                      <div className="d-flex align-items-center gap-4">
+                        <div className="d-flex align-items-center">
+                          <Checkbox
+                            inputId="ingredient1"
+                            name="servic"
+                            value="Comp"
+                            checked={checkboxStates.serviceTypes.comp}
+                            disabled={lockServiceTypes}
+                            onChange={(e) => handleServiceTypeChange("comp", e.checked)}
+                          />
+                          <label htmlFor="ingredient1" className="ms-2 mb-0">
+                            <b>COMP</b>
+                          </label>
+                        </div>
+                        <div className="d-flex align-items-center">
+                          <Checkbox
+                            inputId="ingredient2"
+                            name="servic"
+                            value="Ramp"
+                            checked={checkboxStates.serviceTypes.ramp}
+                            disabled={lockServiceTypes}
+                            onChange={(e) => handleServiceTypeChange("ramp", e.checked)}
+                          />
+                          <label htmlFor="ingredient2" className="ms-2 mb-0">
+                            <b>Ramp</b>
+                          </label>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                   <div className="text-muted small mb-2">
                     SECTION {currentAnnexAPage.sectionNo}.{" "}
                     {currentAnnexAPage.sectionHeading}

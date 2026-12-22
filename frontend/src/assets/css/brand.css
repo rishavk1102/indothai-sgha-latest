@@ -493,3 +493,19 @@ body {
   font-size: 12.5px;
   line-height: 1.45;
 }
+
+/* Add custom clause dialog: dropdowns and inputs share one height. */
+.sgha-clause-form .p-dropdown,
+.sgha-clause-form > div > .p-inputtext {
+  height: 44px;
+  align-items: center;
+}
+.sgha-clause-form .p-dropdown .p-dropdown-label {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding-top: 0;
+  padding-bottom: 0;
+  background: transparent;
+  border: 0;
+}

@@ -418,10 +418,25 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
   });
 
   const firstId = selectedCities[0]?.airport_id;
-  if (firstId != null) {
+  const saved =
+    (mode === "review"
+      ? records[0]?.workflow?.client_progress?.position
+      : records[0]?.workflow?.position) || null;
+  const savedAirportId = selectedCities.some(
+    (c) => String(c.airport_id) === String(saved?.activeAirportId),
+  )
+    ? saved.activeAirportId
+    : firstId;
+  // Clients start their review on Annex A (the data they are reviewing).
+  const agreementIndex = Number.isInteger(saved?.agreementIndex)
+    ? saved.agreementIndex
+    : mode === "review" ? 1 : 0;
+
+  if (savedAirportId != null) {
+    const record = records[selectedCities.findIndex((c) => String(c.airport_id) === String(savedAirportId))];
     persistAnnexAAirportState(
-      firstId,
-      nestedCheckboxSelectionsToAnnexAState(selectionsOf(records[0])),
+      savedAirportId,
+      nestedCheckboxSelectionsToAnnexAState(selectionsOf(record || records[0])),
     );
   }
 
@@ -432,9 +447,12 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     templateName,
     wizardStep: 2,
     stage: "agreement",
-    // Clients start their review on Annex A (the data they are reviewing).
-    agreementIndex: mode === "review" ? 1 : 0,
-    activeAirportId: firstId,
+    agreementIndex,
+    activeAirportId: savedAirportId,
+    agreementProgress:
+      saved?.agreementProgress && typeof saved.agreementProgress === "object"
+        ? saved.agreementProgress
+        : {},
     annexBByAirport,
     customClausesByAirport,
     editingSubmissionId: null,
@@ -451,5 +469,12 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     returnNote: records[0]?.workflow?.return_note || null,
   });
 
-  return { selectedCities, formData, templateYear, templateName };
+  return {
+    selectedCities,
+    formData,
+    templateYear,
+    templateName,
+    agreementIndex,
+    activeAirportId: savedAirportId,
+  };
 }

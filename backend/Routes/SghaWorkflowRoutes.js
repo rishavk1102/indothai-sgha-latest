@@ -338,7 +338,8 @@ router.post("/send", employeeOnly, async (req, res) => {
  * the batch since the last save are removed if they were never sent.
  */
 router.post("/draft", employeeOnly, async (req, res) => {
-  const { client_registration_id, agreement_year, note, review_by, airports, batch_id } = req.body || {};
+  const { client_registration_id, agreement_year, note, review_by, airports, batch_id, position } =
+    req.body || {};
   const clientId = parseInt(client_registration_id, 10);
   if (!Number.isFinite(clientId) || clientId <= 0) {
     return res.status(400).json({ message: "Choose a client" });
@@ -358,6 +359,7 @@ router.post("/draft", employeeOnly, async (req, res) => {
       review_by: review_by || null,
       draft_saved_at: new Date().toISOString(),
       draft_saved_by: { id: req.actor.id, name: req.actor.name },
+      position: position && typeof position === "object" ? position : null,
     };
     const results = [];
     for (const airport of airports) {
@@ -467,7 +469,7 @@ router.post("/:id/progress", clientOnly, async (req, res) => {
   try {
     const row = await loadSubmission(req, res);
     if (!row || !requireStatus(row, res, ["Sent", "Reviewing", "Returned"])) return undefined;
-    const { checkbox_selections, aircraft_options } = req.body || {};
+    const { checkbox_selections, aircraft_options, position } = req.body || {};
     if (!checkbox_selections || typeof checkbox_selections !== "object") {
       return res.status(400).json({ message: "Annex A selections are required" });
     }
@@ -479,6 +481,7 @@ router.post("/:id/progress", clientOnly, async (req, res) => {
           checkbox_selections,
           aircraft_options: Array.isArray(aircraft_options) ? aircraft_options : null,
           saved_at: savedAt,
+          position: position && typeof position === "object" ? position : null,
         },
       },
     });

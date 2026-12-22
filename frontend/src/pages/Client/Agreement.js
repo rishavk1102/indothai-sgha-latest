@@ -145,9 +145,12 @@ const Agreement = () => {
         formData: location.state.formData || {},
         templateYear: location.state.templateYear,
         templateName: location.state.templateName,
-        // Clients start their review on Annex A (the data they are reviewing).
-        agreementIndex: isReviewFlow ? DOC_ANNEX_A : DOC_MAIN,
-        activeAirportId: location.state.selectedCities[0]?.airport_id,
+        // A resumed draft returns where it stopped; otherwise clients start on Annex A.
+        agreementIndex: Number.isInteger(location.state.agreementIndex)
+          ? location.state.agreementIndex
+          : isReviewFlow ? DOC_ANNEX_A : DOC_MAIN,
+        activeAirportId:
+          location.state.activeAirportId ?? location.state.selectedCities[0]?.airport_id,
       };
     }
     return loadClientDraft() || {};
@@ -547,6 +550,11 @@ const Agreement = () => {
     const persistWorkflow = async () => {
         const airports = await collectWorkflowAirports();
         if (!airports.length || wfStoppedRef.current) return;
+        const position = {
+            agreementIndex: activeIndex,
+            activeAirportId,
+            agreementProgress: getAgreementProgress(),
+        };
         const body = isAdminFlow
             ? {
                   client_registration_id: flow.client?.client_registration_id,
@@ -554,9 +562,10 @@ const Agreement = () => {
                   note: sendNote.trim() || null,
                   review_by: reviewBy || null,
                   batch_id: flow.batchId || null,
+                  position,
                   airports: airports.map(({ key, ...rest }) => rest),
               }
-            : airports;
+            : { airports, position };
         const signature = JSON.stringify(body);
         if (signature === wfSignatureRef.current) return;
         setWfSave((s) => ({ ...s, status: "saving" }));
@@ -581,6 +590,7 @@ const Agreement = () => {
                 await workflowApi.saveProgress(a.submission_id, {
                     checkbox_selections: a.checkbox_selections,
                     aircraft_options: a.aircraft_options,
+                    position,
                 });
             }
             wfSignatureRef.current = signature;

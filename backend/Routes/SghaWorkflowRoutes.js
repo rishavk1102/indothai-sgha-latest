@@ -494,7 +494,9 @@ router.post("/:id/progress", clientOnly, async (req, res) => {
 router.post("/:id/recall", employeeOnly, async (req, res) => {
   try {
     const row = await loadSubmission(req, res);
-    if (!row || !requireStatus(row, res, ["Sent", "Reviewing"])) return undefined;
+    if (!row || !requireStatus(row, res, ["Sent", "Reviewing", "ChangesSubmitted", "Returned"])) {
+      return undefined;
+    }
     await row.update({
       workflow_status: "Draft",
       workflow: withEvent(row.workflow, historyEntry(req, "recalled")),

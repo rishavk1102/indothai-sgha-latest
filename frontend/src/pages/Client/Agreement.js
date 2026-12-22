@@ -58,7 +58,12 @@ import {
   hasVisitedAllDocSections,
   SECTION_DOC_KEYS,
 } from '../../utils/agreementSectionProgress';
-import { clausesForSubmit, listActiveAirportClauses } from '../../utils/customClauses';
+import {
+  clausesForAdminWorkflow,
+  clausesForSubmit,
+  listClientPendingClauses,
+  listIndoThaiClauses,
+} from '../../utils/customClauses';
 import { fetchAircraftOptionsWithFallback } from '../../api/clientCatalog';
 import {
   activeWorkflowSession,
@@ -502,6 +507,9 @@ const Agreement = () => {
                 checkbox_selections: payload.checkbox_selections,
                 form_details: payload.form_details,
                 aircraft_options: payload.aircraft_options,
+                ...(isAdminFlow
+                    ? { clauses: clausesForAdminWorkflow(airport.airport_id) }
+                    : {}),
             });
         }
         return airports;
@@ -1669,6 +1677,7 @@ const Agreement = () => {
                     checkbox_selections: payload.checkbox_selections,
                     form_details: payload.form_details,
                     aircraft_options: payload.aircraft_options,
+                    clauses: clausesForAdminWorkflow(airport.airport_id),
                 });
             }
             await workflowApi.send({
@@ -1860,6 +1869,7 @@ const Agreement = () => {
                         {selectedCities.map((airport) => {
                             const prog = getAirportAgreementProgress(airport.airport_id);
                             const ready = isAirportReady(airport.airport_id);
+                            const clauseCount = listIndoThaiClauses(airport.airport_id).length;
                             return (
                                 <div
                                     key={`send-${airport.airport_id}`}
@@ -1871,6 +1881,12 @@ const Agreement = () => {
                                         <div className="text-muted small">
                                             {ready ? "Ready to send" : "Not finished — open the airport to continue"}
                                         </div>
+                                        {clauseCount > 0 && (
+                                            <div className="text-muted small">
+                                                {clauseCount} IndoThai custom clause
+                                                {clauseCount > 1 ? "s" : ""} will be sent as approved
+                                            </div>
+                                        )}
                                     </div>
                                     {!ready && (
                                         <Button
@@ -1958,7 +1974,8 @@ const Agreement = () => {
                                     const prog = getAirportAgreementProgress(airport.airport_id);
                                     const ready = isAirportReady(airport.airport_id);
                                     const c = reviewChanges[String(airport.airport_id)];
-                                    const clauseCount = listActiveAirportClauses(airport.airport_id).length;
+                                    const clauseCount = listClientPendingClauses(airport.airport_id).length;
+                                    const indoThaiClauseCount = listIndoThaiClauses(airport.airport_id).length;
                                     const changed = (c?.total || 0) + clauseCount > 0;
                                     return (
                                         <tr key={`submit-${airport.airport_id}`}>
@@ -1985,6 +2002,11 @@ const Agreement = () => {
                                                     <span className="small">{clauseCount} · Awaiting IndoThai</span>
                                                 ) : (
                                                     <span className="text-muted small">None</span>
+                                                )}
+                                                {indoThaiClauseCount > 0 && (
+                                                    <div className="small text-muted">
+                                                        {indoThaiClauseCount} IndoThai clause{indoThaiClauseCount > 1 ? "s" : ""}
+                                                    </div>
                                                 )}
                                             </td>
                                             <td className="small">
@@ -2083,13 +2105,22 @@ const Agreement = () => {
                                                   : "Not finished — open the airport tab to continue"}
                                         </div>
                                         {(() => {
-                                            const clauseCount = listActiveAirportClauses(
+                                            const clauseCount = listClientPendingClauses(
                                               airport.airport_id,
                                             ).length;
-                                            if (!clauseCount) return null;
+                                            const indoThaiClauseCount = listIndoThaiClauses(
+                                              airport.airport_id,
+                                            ).length;
+                                            if (!clauseCount && !indoThaiClauseCount) return null;
                                             return (
                                               <div className="small mt-1">
-                                                Custom clauses: {clauseCount} · Awaiting admin
+                                                {clauseCount > 0 && (
+                                                  <>Custom clauses: {clauseCount} · Awaiting admin</>
+                                                )}
+                                                {clauseCount > 0 && indoThaiClauseCount > 0 && <br />}
+                                                {indoThaiClauseCount > 0 && (
+                                                  <>IndoThai clauses: {indoThaiClauseCount}</>
+                                                )}
                                               </div>
                                             );
                                         })()}

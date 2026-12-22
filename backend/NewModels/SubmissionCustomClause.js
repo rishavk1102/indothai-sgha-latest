@@ -40,6 +40,12 @@ const SubmissionCustomClause = sequelize.define(
       allowNull: false,
       defaultValue: "C1",
     },
+    source: {
+      type: DataTypes.STRING(16),
+      allowNull: false,
+      defaultValue: "client",
+      comment: "Who added the clause: client or indothai",
+    },
     status: {
       type: DataTypes.ENUM("pending", "approved", "declined", "withdrawn"),
       allowNull: false,
@@ -48,6 +54,11 @@ const SubmissionCustomClause = sequelize.define(
     final_number: {
       type: DataTypes.STRING(64),
       allowNull: true,
+    },
+    admin_title: {
+      type: DataTypes.STRING(500),
+      allowNull: true,
+      comment: "IndoThai's edited title; the client's original title stays in title",
     },
     admin_body: {
       type: DataTypes.TEXT,

@@ -21,6 +21,8 @@ import {
   CLIENT_WORKFLOW_LABELS,
   getWorkflowSession,
   loadWorkflowIntoWizard,
+  refreshWorkflowClausesIntoDraft,
+  reopenWorkflowReviewInDraft,
   workflowApi,
   WORKFLOW_SEVERITY,
 } from "../../utils/sghaWorkflow";
@@ -41,6 +43,12 @@ const EVENT_LABELS = {
   accepted_as_sent: "You accepted it as sent",
   returned: "Returned by IndoThai",
   completed: "Completed by IndoThai",
+  custom_clause_added: "Custom clause added by IndoThai",
+  custom_clause_updated: "Custom clause updated by IndoThai",
+  custom_clause_approved: "Custom clause approved by IndoThai",
+  custom_clause_declined: "Custom clause declined by IndoThai",
+  custom_clause_reopened: "Custom clause reopened by IndoThai",
+  custom_clause_deleted: "Custom clause deleted by IndoThai",
 };
 
 const ALL = "all";
@@ -225,6 +233,13 @@ const SghaInbox = () => {
         sessionIds.length === ids.length &&
         [...ids].sort().every((id, i) => id === sessionIds[i]);
       if (sameBatch) {
+        try {
+          await refreshWorkflowClausesIntoDraft(session);
+          reopenWorkflowReviewInDraft(session, ids);
+        } catch (refreshError) {
+          // Keep the existing draft if the latest clauses cannot be fetched.
+          console.warn("Could not refresh custom clauses:", refreshError);
+        }
         navigate(CLIENT_ROUTES.agreement);
         return;
       }

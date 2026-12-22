@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { Form, Table } from 'react-bootstrap';
 import { Button } from "primereact/button";
 import { Sidebar } from 'primereact/sidebar';
+import { Dialog } from 'primereact/dialog';
 import api from '../api/axios';
 import AgreementBodyHtml from './AgreementBodyHtml';
 import AgreementSectionPager from './AgreementSectionPager';
@@ -15,6 +16,9 @@ import {
 import { SECTION_DOC_KEYS } from '../utils/agreementSectionProgress';
 import { selectHandlingCompany } from '../utils/sghaClauseParser';
 import { useAuth } from '../context/AuthContext';
+import { buildPartyOverrides, readPartyOverrides } from '../utils/sghaParties';
+
+const NAME_KEYS = ['carrier_name', 'handling_name'];
 
 const Sgha_mainagreemment = ({
     templateYear = 2025,
@@ -23,23 +27,81 @@ const Sgha_mainagreemment = ({
     formData = {},
     airportId = null,
     onSectionCursorChange = null,
+    /** Admin round trip only: lets IndoThai edit the parties for this one SGHA. */
+    canEditParties = false,
+    /** (overrides | null) => void — saves the overrides onto this airport's form data. */
+    onPartiesChange = null,
 }) => {
     const { username } = useAuth();
     const firstAirportId = selectedCities[0]?.airport_id;
     const airportForm = (firstAirportId && formData[firstAirportId]) || {};
-    const clientCompanyName =
+    const defaultCarrierName =
         airportForm.company_name ||
         username ||
         '';
-    const clientOffice = [airportForm.city, airportForm.country || airportForm.state]
+    const defaultCarrierOffice = [airportForm.city, airportForm.country || airportForm.state]
         .filter(Boolean)
         .join(", ");
-    const [handlingCompanyName, setHandlingCompanyName] = useState("");
+    const [defaultHandlingName, setHandlingCompanyName] = useState("");
     const [visibleRight, setVisibleRight] = useState(false);
     const [templateData, setTemplateData] = useState(null);
     const [loadingTemplate, setLoadingTemplate] = useState(false);
     const [mainAgreementSections, setMainAgreementSections] = useState([]);
-    const airportOffice = getSelectedAirportOffice(selectedCities, formData) || getSelectedAirportOffice(selectedCities) || "";
+    const defaultHandlingOffice = getSelectedAirportOffice(selectedCities, formData) || getSelectedAirportOffice(selectedCities) || "";
+
+    // Defaults come from the client / handling company records; overrides are this SGHA only.
+    const partyDefaults = {
+        carrier_name: defaultCarrierName,
+        carrier_office: defaultCarrierOffice,
+        handling_name: defaultHandlingName,
+        handling_office: defaultHandlingOffice,
+    };
+    const overrides = readPartyOverrides(airportForm);
+    const parties = { ...partyDefaults, ...overrides };
+    const clientCompanyName = parties.carrier_name;
+    const clientOffice = parties.carrier_office;
+    const handlingCompanyName = parties.handling_name;
+    const airportOffice = parties.handling_office;
+    const hasOverrides = Object.keys(overrides).length > 0;
+
+    const [draft, setDraft] = useState(parties);
+    const [unlockedNames, setUnlockedNames] = useState({});
+    const [unlockTarget, setUnlockTarget] = useState(null);
+    const [confirmSaveOpen, setConfirmSaveOpen] = useState(false);
+
+    const openEditor = () => {
+        setDraft(parties);
+        // A name that was already overridden stays editable; otherwise it starts locked.
+        setUnlockedNames(
+            NAME_KEYS.reduce((acc, key) => ({ ...acc, [key]: !!overrides[key] }), {}),
+        );
+        setVisibleRight(true);
+    };
+
+    const closeEditor = () => {
+        setVisibleRight(false);
+        setConfirmSaveOpen(false);
+        setUnlockTarget(null);
+    };
+
+    const pendingOverrides = buildPartyOverrides(draft, partyDefaults);
+    const isDirty =
+        JSON.stringify(pendingOverrides || {}) !== JSON.stringify(overrides);
+
+    const commitSave = () => {
+        if (onPartiesChange) onPartiesChange(pendingOverrides);
+        closeEditor();
+    };
+
+    const resetToDefaults = () => {
+        setDraft(partyDefaults);
+        setUnlockedNames({});
+    };
+
+    const setField = (key) => (e) => {
+        const value = e.target.value;
+        setDraft((prev) => ({ ...prev, [key]: value }));
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -250,22 +312,32 @@ const Sgha_mainagreemment = ({
             <div className="border rounded bg-white p-3">
                 <div className="d-flex justify-content-between align-items-center mb-2">
                     <h5 className="mb-0">Main Agreement — Parties</h5>
-                    <Button
-                        icon="pi pi-pencil"
-                        className="p-1"
-                        label="Edit"
-                        size="small"
-                        outlined
-                        onClick={() => setVisibleRight(true)}
-                    />
+                    {canEditParties && (
+                        <Button
+                            icon="pi pi-pencil"
+                            className="p-1"
+                            label="Edit"
+                            size="small"
+                            outlined
+                            onClick={openEditor}
+                        />
+                    )}
                 </div>
+                {hasOverrides && (
+                    <div className="small text-muted mb-2">
+                        <i className="pi pi-info-circle me-1" />
+                        Parties edited for this SGHA only.
+                    </div>
+                )}
                 <Table className="table mb-0" borderless>
                     <tbody>
                         <tr>
                             <td className="d-flex gap-2 align-items-center">
                                 <span>An Agreement made between :</span>
                                 <b className="mb-0">{clientCompanyName || "Carrier"}</b>
-                                <i className="pi pi-lock text-muted" title="This name cannot be changed" style={{ fontSize: '12px' }} />
+                                {!overrides.carrier_name && (
+                                    <i className="pi pi-lock text-muted" title="Locked: comes from the client record" style={{ fontSize: '12px' }} />
+                                )}
                             </td>
                         </tr>
                         <tr>
@@ -362,65 +434,140 @@ const Sgha_mainagreemment = ({
                 )}
             </div>
 
-            <Sidebar visible={visibleRight} position="right"  dismissable={false} onHide={() => setVisibleRight(false)} style={{width: '400px'}} className="Sghasisbar">
-                <h5 className="py-4 border-bottom mb-4">Edit Main Agreemnet</h5>
-                <Form.Group className="mb-3" controlId="formBasicEmail">
-                    <Form.Label>An Agreement made between :</Form.Label>
-                    <div className="position-relative">
-                        <Form.Control
-                            type="text"
-                            value={clientCompanyName}
-                            disabled
-                            readOnly
-                            placeholder="Carrier company name"
-                            title="This name cannot be changed"
-                            style={{ paddingRight: '2.25rem' }}
+            <Sidebar visible={visibleRight && canEditParties} position="right" dismissable={false} onHide={closeEditor} style={{width: '400px'}} className="Sghasisbar">
+                <h5 className="py-4 border-bottom mb-3">Edit Main Agreement parties</h5>
+                <div className="alert alert-warning py-2 small mb-4">
+                    <i className="pi pi-exclamation-triangle me-1" />
+                    Changes here apply to <strong>this SGHA only</strong>. The client profile,
+                    the handling company record and other agreements are not changed.
+                </div>
+
+                {[
+                    { key: 'carrier_name', label: "An Agreement made between :", placeholder: "Carrier company name", who: "carrier" },
+                    { key: 'carrier_office', label: "having its principal office at :", placeholder: "City, Country" },
+                    { key: 'handling_name', label: "hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be, and:", placeholder: "Handling company name", who: "handling company" },
+                    { key: 'handling_office', label: "having its principal office at :", placeholder: "City, Country" },
+                ].map(({ key, label, placeholder, who }) => {
+                    const isName = NAME_KEYS.includes(key);
+                    const locked = isName && !unlockedNames[key];
+                    const edited = String(draft[key] || '').trim() !== String(partyDefaults[key] || '').trim();
+                    return (
+                        <Form.Group className="mb-3" controlId={`party-${key}`} key={key}>
+                            <Form.Label className="d-flex justify-content-between align-items-start gap-2 w-100">
+                                <span>{label}</span>
+                                {edited && <span className="badge text-bg-warning">Edited</span>}
+                            </Form.Label>
+                            <div className="d-flex gap-2 align-items-center">
+                                <Form.Control
+                                    type="text"
+                                    value={draft[key] || ''}
+                                    onChange={setField(key)}
+                                    disabled={locked}
+                                    readOnly={locked}
+                                    placeholder={placeholder}
+                                    title={locked ? `Locked: the ${who} name. Unlock to change it for this SGHA.` : undefined}
+                                />
+                                {isName && locked && (
+                                    <Button
+                                        type="button"
+                                        icon="pi pi-lock"
+                                        outlined
+                                        severity="secondary"
+                                        className="py-2"
+                                        title={`Unlock the ${who} name`}
+                                        aria-label={`Unlock the ${who} name`}
+                                        onClick={() => setUnlockTarget({ key, who })}
+                                    />
+                                )}
+                            </div>
+                            {edited && partyDefaults[key] && (
+                                <Form.Text className="text-muted">
+                                    Default: {partyDefaults[key]}
+                                </Form.Text>
+                            )}
+                        </Form.Group>
+                    );
+                })}
+
+                <div className="d-flex justify-content-between gap-2 flex-wrap">
+                    <Button
+                        type="button"
+                        icon="pi pi-replay"
+                        label="Reset to defaults"
+                        className="py-2"
+                        text
+                        severity="secondary"
+                        onClick={resetToDefaults}
+                    />
+                    <div className="d-flex gap-2">
+                        <Button
+                            icon="pi pi-times"
+                            label="Cancel"
+                            className="py-2"
+                            severity="secondary"
+                            onClick={closeEditor}
                         />
-                        <i
-                            className="pi pi-lock"
-                            title="This name cannot be changed"
-                            style={{
-                                position: 'absolute',
-                                right: '0.75rem',
-                                top: '50%',
-                                transform: 'translateY(-50%)',
-                                color: '#6c757d',
-                                pointerEvents: 'none',
+                        <Button
+                            icon="pi pi-check"
+                            label="Save"
+                            className="py-2"
+                            severity="success"
+                            disabled={!isDirty}
+                            onClick={() => setConfirmSaveOpen(true)}
+                        />
+                    </div>
+                </div>
+            </Sidebar>
+
+            <Dialog
+                header="Unlock this name?"
+                visible={!!unlockTarget}
+                style={{ width: '440px' }}
+                onHide={() => setUnlockTarget(null)}
+                footer={
+                    <div className="d-flex justify-content-end gap-2">
+                        <Button label="Keep locked" outlined severity="secondary" onClick={() => setUnlockTarget(null)} />
+                        <Button
+                            label="Unlock name"
+                            icon="pi pi-lock-open"
+                            severity="danger"
+                            onClick={() => {
+                                setUnlockedNames((prev) => ({ ...prev, [unlockTarget.key]: true }));
+                                setUnlockTarget(null);
                             }}
                         />
                     </div>
-                </Form.Group>
-        
-                <Form.Group className="mb-3" controlId="formBasicEmail">
-                    <Form.Label>having its principal office at :</Form.Label>
-                    <Form.Control type="text" value={clientOffice} disabled readOnly placeholder="Carrier office" />
-                </Form.Group>
-        
-                <Form.Group className="mb-3" controlId="formHandlingCompany">
-                    <Form.Label>hereinafter referred to as the 'Carrier' or the 'Handling Company' as the case may be, and:</Form.Label>
-                    <Form.Control type="text" value={handlingCompanyName} disabled readOnly />
-                </Form.Group>
-        
-                <Form.Group className="mb-3" controlId="formHandlingOffice">
-                    <Form.Label>having its principal office at·</Form.Label>
-                    <Form.Control type="text" value={airportOffice || "Selected airport"} disabled readOnly />
-                </Form.Group>
-                <div className="d-flex justify-content-end gap-2">
-                    <Button
-                    icon="pi pi-times"
-                    label="Cancel"
-                    className="py-2"
-                    severity="secondary"
-                    onClick={() => setVisibleRight(false)}
-                    />
-                    <Button
-                    icon="pi pi-check"
-                    label="Save"
-                    className="py-2"
-                    severity="success"
-                />
-                </div>
-            </Sidebar>
+                }
+            >
+                <p className="mb-2">
+                    <i className="pi pi-exclamation-triangle text-danger me-2" />
+                    <strong>Changing this is not recommended.</strong>
+                </p>
+                <p className="mb-0">
+                    This is the legal name of the {unlockTarget?.who} that appears on the agreement.
+                    Changing it changes the party name on this SGHA and its PDF. Only do this if the
+                    name on record is wrong for this agreement. Other SGHAs and the {unlockTarget?.who} record
+                    are not changed.
+                </p>
+            </Dialog>
+
+            <Dialog
+                header="Save for this SGHA only?"
+                visible={confirmSaveOpen}
+                style={{ width: '440px' }}
+                onHide={() => setConfirmSaveOpen(false)}
+                footer={
+                    <div className="d-flex justify-content-end gap-2">
+                        <Button label="Go back" outlined severity="secondary" onClick={() => setConfirmSaveOpen(false)} />
+                        <Button label="Save for this SGHA" icon="pi pi-check" severity="success" onClick={commitSave} />
+                    </div>
+                }
+            >
+                <p className="mb-0">
+                    These parties will be used on this SGHA ({selectedCities[0]?.name || selectedCities[0]?.city || 'this airport'}) and
+                    its PDF only. The client profile, handling company record and other SGHAs stay as they are.
+                </p>
+            </Dialog>
         </>
     );
 };

@@ -237,6 +237,12 @@ router.patch(
             nextTitle === String(clause.title || "").trim() ? null : nextTitle;
         }
       }
+      // Reopening a decided clause clears the old decision.
+      if (nextStatus === "pending") {
+        patch.decided_at = null;
+        patch.decided_by = null;
+        if (decline_reason === undefined) patch.decline_reason = null;
+      }
       if (decline_reason !== undefined) {
         patch.decline_reason = decline_reason || null;
       }

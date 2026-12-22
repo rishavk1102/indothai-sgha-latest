@@ -16,6 +16,7 @@ import {
   loadClientDraft,
 } from "./clientWorkspace";
 import { clausesForSubmit } from "./customClauses";
+import { readPartyOverrides } from "./sghaParties";
 
 function transformToNestedStructure(state) {
   const nested = {};
@@ -190,6 +191,10 @@ function buildFormDetailsForAirport({
     template_year: data.template_year || null,
     template_name: data.template_name || null,
     other_details: data.value || null,
+    // Admin edits to the Parties block, for this SGHA only.
+    parties_override: Object.keys(readPartyOverrides(data)).length
+      ? readPartyOverrides(data)
+      : null,
     ...buildFormDetailsAirportFields(selectedCities, effectiveFormData, airport),
     ...buildFormDetailsAircraftFields(effectiveFormData, selectedCities),
   };

@@ -1255,8 +1255,10 @@ const NextStep = ({
 const Overview = ({ row }) => {
   const fd = row.form_details || {};
   const wf = row.workflow || {};
-  const carrierOffice = [fd.city, fd.country || fd.state].filter(Boolean).join(", ");
-  const handlingOffice = [fd.airport_city, fd.airport_country].filter(Boolean).join(", ");
+  const parties = fd.parties_override || {};
+  const carrierOffice = parties.carrier_office || [fd.city, fd.country || fd.state].filter(Boolean).join(", ");
+  const handlingOffice =
+    parties.handling_office || [fd.airport_city, fd.airport_country].filter(Boolean).join(", ");
   const address = [fd.address_line_1, fd.address_line_2, fd.city, fd.state, fd.post_code, fd.country]
     .filter(Boolean)
     .join(", ");
@@ -1268,6 +1270,8 @@ const Overview = ({ row }) => {
     fd.cargo && "Cargo",
   ].filter(Boolean);
   const aircraft = formatFormDetailsAircraft(fd);
+  const edited = (key) =>
+    parties[key] ? <span className="badge text-bg-warning ms-2">Edited for this SGHA</span> : null;
   const submitted = lastEvent(row, "submitted") || lastEvent(row, "accepted_as_sent");
   const completed = lastEvent(row, "completed");
 
@@ -1276,13 +1280,27 @@ const Overview = ({ row }) => {
       <Section title="Parties">
         <div className="row">
           <Fact label="Carrier">
-            <strong>{row.client_name || fd.company_name || "—"}</strong>
+            <strong>{parties.carrier_name || row.client_name || fd.company_name || "—"}</strong>
+            {edited("carrier_name")}
           </Fact>
-          <Fact label="Carrier principal office">{carrierOffice || "—"}</Fact>
+          <Fact label="Carrier principal office">
+            {carrierOffice || "—"}
+            {edited("carrier_office")}
+          </Fact>
           <Fact label="Handling company">
-            <span className="text-muted">IndoThai entity for {fd.airport_city || "this airport"}</span>
+            {parties.handling_name ? (
+              <>
+                <strong>{parties.handling_name}</strong>
+                {edited("handling_name")}
+              </>
+            ) : (
+              <span className="text-muted">IndoThai entity for {fd.airport_city || "this airport"}</span>
+            )}
           </Fact>
-          <Fact label="Handling principal office">{handlingOffice || "—"}</Fact>
+          <Fact label="Handling principal office">
+            {handlingOffice || "—"}
+            {edited("handling_office")}
+          </Fact>
         </div>
       </Section>
 

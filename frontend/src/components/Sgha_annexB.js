@@ -38,6 +38,7 @@ import {
 } from "../utils/clientWorkspace";
 import { SECTION_DOC_KEYS } from "../utils/agreementSectionProgress";
 import { selectHandlingCompany } from "../utils/sghaClauseParser";
+import { readPartyOverrides } from "../utils/sghaParties";
 import {
   buildAnnexASubmissionSelections,
   forEachAnnexAEditor,
@@ -117,14 +118,24 @@ const Sgha_annexB = ({
 
   const firstAirportId = selectedCities[0]?.airport_id;
   const airportForm = (firstAirportId && formData[firstAirportId]) || {};
+  // Admin edits to the Parties block (this SGHA only) win over the records.
+  const partyOverrides = readPartyOverrides(airportForm);
   const clientCompanyName =
+    partyOverrides.carrier_name ||
     airportForm.company_name ||
     username ||
     "";
-  const clientOffice = [airportForm.city, airportForm.country || airportForm.state]
-    .filter(Boolean)
-    .join(", ");
-  const [handlingCompanyName, setHandlingCompanyName] = useState("");
+  const clientOffice =
+    partyOverrides.carrier_office ||
+    [airportForm.city, airportForm.country || airportForm.state]
+      .filter(Boolean)
+      .join(", ");
+  const [defaultHandlingName, setHandlingCompanyName] = useState("");
+  const handlingCompanyName = partyOverrides.handling_name || defaultHandlingName;
+  const handlingOffice =
+    partyOverrides.handling_office ||
+    getSelectedAirportOffice(selectedCities, formData) ||
+    "Selected airport";
 
   useEffect(() => {
     let cancelled = false;
@@ -2528,7 +2539,7 @@ const Sgha_annexB = ({
                   <tr>
                     <td className="">
                       <span>having its principal office at·</span>
-                      <b className="mb-0">{getSelectedAirportOffice(selectedCities, formData) || "Selected airport"}</b>
+                      <b className="mb-0">{handlingOffice}</b>
                     </td>
                   </tr>
                   <tr>

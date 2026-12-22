@@ -2,19 +2,14 @@ const express = require("express");
 const router = express.Router();
 const SubmissionCustomClause = require("../NewModels/SubmissionCustomClause");
 const ClientAnnexASubmission = require("../NewModels/ClientAnnexASubmission");
-
-function normalizePart(part) {
-  const p = String(part || "").toLowerCase();
-  if (p === "main" || p === "main agreement") return "Main";
-  if (p === "annexa" || p === "annex_a" || p === "annex a") return "AnnexA";
-  if (p === "annexb" || p === "annex_b" || p === "annex b") return "AnnexB";
-  if (part === "Main" || part === "AnnexA" || part === "AnnexB") return part;
-  return null;
-}
+const {
+  normalizeClausePart: normalizePart,
+} = require("../services/customClauseWorkflow");
 
 /**
  * POST /api/client/annex-a-submissions/:submission_id/custom-clauses
- * Bulk attach client proposals after SGHA submit (skips withdrawn).
+ * Sync the client's proposals after SGHA submit: create new ones, update or
+ * withdraw existing pending proposals, and leave IndoThai's clauses alone.
  */
 router.post(
   "/annex-a-submissions/:submission_id/custom-clauses",
@@ -30,34 +25,93 @@ router.post(
       }
 
       const incoming = Array.isArray(req.body?.clauses) ? req.body.clauses : [];
-      const toCreate = [];
-      for (const raw of incoming) {
-        if (!raw || raw.status === "withdrawn") continue;
-        const part = normalizePart(raw.part);
-        const title = String(raw.title || "").trim();
-        const body = String(raw.body || "").trim();
-        if (!part || !title || !body) continue;
-        toCreate.push({
-          submission_id: submissionId,
-          part,
-          anchor_section_key: raw.anchorSectionKey || raw.anchor_section_key || null,
-          title,
-          body,
-          client_temp_code: String(raw.clientTempCode || raw.client_temp_code || "C1"),
-          status: "pending",
-          created_at: new Date(),
-          updated_at: new Date(),
-        });
-      }
-
-      if (!toCreate.length) {
+      if (!incoming.length) {
         return res.status(200).json({ message: "No clauses to attach", data: [] });
       }
 
-      const created = await SubmissionCustomClause.bulkCreate(toCreate);
-      return res.status(201).json({
-        message: "Custom clauses attached",
-        data: created,
+      const existingRows = await SubmissionCustomClause.findAll({
+        where: { submission_id: submissionId, source: "client" },
+      });
+      const existingById = new Map(
+        existingRows.map((row) => [Number(row.clause_id), row]),
+      );
+      const usedIds = new Set();
+      const toCreate = [];
+      const toUpdate = [];
+      const now = new Date();
+
+      for (const raw of incoming) {
+        if (!raw || typeof raw !== "object") continue;
+        const rawId = parseInt(raw.clause_id ?? raw.clauseId, 10);
+        let row = Number.isFinite(rawId) ? existingById.get(rawId) : null;
+        if (row && row.source !== "client") row = null;
+        if (row && usedIds.has(Number(row.clause_id))) row = null;
+
+        // Only the client's own undecided proposal can be changed or withdrawn.
+        if (row && row.status !== "pending") {
+          usedIds.add(Number(row.clause_id));
+          continue;
+        }
+
+        const wantedStatus = String(raw.status || "pending").toLowerCase();
+        if (wantedStatus === "withdrawn") {
+          if (row) {
+            usedIds.add(Number(row.clause_id));
+            toUpdate.push({
+              row,
+              patch: { status: "withdrawn", updated_at: now },
+            });
+          }
+          continue;
+        }
+
+        const part = normalizePart(raw.part);
+        const title = String(raw.title || "").trim().slice(0, 500);
+        const body = String(raw.body || "").trim();
+        if (!part || !title || !body) continue;
+        const fields = {
+          part,
+          anchor_section_key:
+            raw.anchorSectionKey ?? raw.anchor_section_key ?? null,
+          title,
+          body,
+          client_temp_code: String(
+            raw.clientTempCode || raw.client_temp_code || "C1",
+          ),
+          updated_at: now,
+        };
+        if (row) {
+          usedIds.add(Number(row.clause_id));
+          toUpdate.push({ row, patch: fields });
+        } else {
+          toCreate.push({
+            submission_id: submissionId,
+            ...fields,
+            source: "client",
+            status: "pending",
+            created_at: now,
+          });
+        }
+      }
+
+      const updated = [];
+      for (const { row, patch } of toUpdate) {
+        await row.update(patch);
+        updated.push(row);
+      }
+      const created = toCreate.length
+        ? await SubmissionCustomClause.bulkCreate(toCreate)
+        : [];
+
+      if (!created.length && !updated.length) {
+        return res.status(200).json({ message: "No clauses to attach", data: [] });
+      }
+
+      return res.status(created.length ? 201 : 200).json({
+        message: created.length
+          ? "Custom clauses attached"
+          : "Custom clauses updated",
+        data: [...updated, ...created],
       });
     } catch (err) {
       console.error("attach custom clauses:", err);
@@ -120,9 +174,17 @@ router.patch(
         status,
         final_number,
         admin_body,
+        admin_title,
+        title,
         decline_reason,
         decided_by,
       } = req.body || {};
+
+      if (title !== undefined && !String(title || "").trim()) {
+        return res.status(400).json({ message: "The clause title cannot be empty" });
+      }
+      const nextTitle =
+        title !== undefined ? String(title).trim().slice(0, 500) : undefined;
 
       const nextStatus = status ? String(status).toLowerCase() : null;
       if (nextStatus && !["pending", "approved", "declined", "withdrawn"].includes(nextStatus)) {
@@ -153,9 +215,28 @@ router.patch(
           patch.decided_at = new Date();
           if (decided_by != null) patch.decided_by = decided_by;
         }
+        // Reopening a decided clause clears the old decision.
+        if (nextStatus === "pending") {
+          patch.decided_at = null;
+          patch.decided_by = null;
+          if (decline_reason === undefined) patch.decline_reason = null;
+        }
       }
       if (final_number !== undefined) patch.final_number = final_number || null;
+      // IndoThai's edits to a client proposal live in admin_body/admin_title;
+      // the client's original wording in body/title stays untouched.
       if (admin_body !== undefined) patch.admin_body = admin_body || null;
+      if (admin_title !== undefined) {
+        patch.admin_title = String(admin_title || "").trim() || null;
+      }
+      if (nextTitle !== undefined) {
+        if (clause.source === "indothai") {
+          patch.title = nextTitle;
+        } else {
+          patch.admin_title =
+            nextTitle === String(clause.title || "").trim() ? null : nextTitle;
+        }
+      }
       if (decline_reason !== undefined) {
         patch.decline_reason = decline_reason || null;
       }

@@ -42,6 +42,7 @@ const SghaWorkflowRoutes = require("./Routes/SghaWorkflowRoutes");
 const TemplateFieldRoutes = require("./Routes/TemplateFieldRoutes");
 const PdfUploadsRoutes = require("./Routes/PdfUploadsRoutes");
 const ensureCommentSchema = require("./services/ensureCommentSchema");
+const ensureCustomClauseSchema = require("./services/ensureCustomClauseSchema");
 
 // Import models so they are registered with Sequelize for sync
 require("./NewModels/SubmissionEditHistory");
@@ -77,7 +78,7 @@ app.use(
         callback(null, true); // Allow all origins for now, can be restricted later
       }
     },
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "X-Refresh-Token"],
     credentials: true,
   })
@@ -302,6 +303,15 @@ async function connectDatabase(maxRetries = 3, retryDelay = 5000) {
     } catch (schemaError) {
       console.error(
         "Comment session column was not added. Discussion sessions need SubmissionComments.session_id:",
+        schemaError.message
+      );
+    }
+
+    try {
+      await ensureCustomClauseSchema();
+    } catch (schemaError) {
+      console.error(
+        "Custom clause source/admin_title columns were not added. IndoThai clauses need them:",
         schemaError.message
       );
     }

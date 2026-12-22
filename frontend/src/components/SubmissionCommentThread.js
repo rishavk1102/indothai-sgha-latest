@@ -27,8 +27,8 @@ function sessionTitle(session) {
   return "Discussion";
 }
 
-function CommentBubble({ comment, sessionLabel, canReply, onReply, highlighted }) {
-  const mine = comment.sender_type === "Client";
+function CommentBubble({ comment, sessionLabel, canReply, onReply, highlighted, viewerSenderType = "Client" }) {
+  const mine = comment.sender_type === viewerSenderType;
   return (
     <div
       id={`comment-${comment.comment_id}`}
@@ -80,7 +80,7 @@ function CommentBubble({ comment, sessionLabel, canReply, onReply, highlighted }
   );
 }
 
-function CommentNode({ comment, session, canReply, onReply, highlightCommentId }) {
+function CommentNode({ comment, session, canReply, onReply, highlightCommentId, viewerSenderType }) {
   const sessionLabel = session.is_legacy
     ? "Earlier discussion"
     : `${sessionTitle(session)} · ${formatSessionStamp(session.started_at)}`;
@@ -96,6 +96,7 @@ function CommentNode({ comment, session, canReply, onReply, highlightCommentId }
         canReply={canReply}
         onReply={onReply}
         highlighted={String(highlightCommentId) === String(comment.comment_id)}
+        viewerSenderType={viewerSenderType}
       />
       {replies.length > 0 ? (
         <div className="comment-replies">
@@ -107,6 +108,7 @@ function CommentNode({ comment, session, canReply, onReply, highlightCommentId }
               canReply={false}
               onReply={onReply}
               highlighted={String(highlightCommentId) === String(reply.comment_id)}
+              viewerSenderType={viewerSenderType}
             />
           ))}
         </div>
@@ -361,6 +363,7 @@ const SubmissionCommentThread = ({
                     canReply={canReply}
                     onReply={setReplyingTo}
                     highlightCommentId={highlightCommentId}
+                    viewerSenderType={senderType || "Client"}
                   />
                 ))
             )}

@@ -7,6 +7,7 @@ import { walkAgreementListTree } from "./nestedListHtml";
 import {
   aircraftOptionRowId,
   clearClientDraft,
+  loadClientDraft,
   persistAnnexAAirportState,
   saveClientDraft,
 } from "./clientWorkspace";
@@ -15,6 +16,11 @@ import {
   mergeAircraftVariableIntoDraft,
   nestedCheckboxSelectionsToAnnexAState,
 } from "./submissionDraftHydrate";
+import {
+  CLAUSE_SOURCES,
+  clauseFromServer,
+  getCustomClausesByAirport,
+} from "./customClauses";
 
 /** Admin-sent SGHA round trip (backend: /api/sgha-workflow). */
 export const WORKFLOW_ROUTES = {
@@ -77,6 +83,18 @@ export const workflowApi = {
   accept: (id) => api.post(`/api/sgha-workflow/${id}/accept`).then((r) => r.data),
   returnToClient: (id, note) =>
     api.post(`/api/sgha-workflow/${id}/return`, { note }).then((r) => r.data),
+  addClause: (id, body) =>
+    api.post(`/api/sgha-workflow/${id}/custom-clauses`, body).then((r) => r.data),
+  updateClause: (id, clauseId, body) =>
+    api
+      .patch(`/api/sgha-workflow/${id}/custom-clauses/${clauseId}`, body)
+      .then((r) => r.data),
+  deleteClause: (id, clauseId, body = {}) =>
+    api
+      .delete(`/api/sgha-workflow/${id}/custom-clauses/${clauseId}`, {
+        data: body,
+      })
+      .then((r) => r.data),
 };
 
 /* --------------------------- Session --------------------------- */
@@ -224,17 +242,128 @@ export function describeChanges({ baseline, checkboxSelections, aircraftOptions,
 /* ----------------------- Load into the wizard ----------------------- */
 
 /**
+ * Refresh custom clauses on an existing client review draft using what is on
+ * the server now (IndoThai may add/delete clauses or decide proposals after
+ * sending). Local unsaved proposals and a pending local withdrawal are kept.
+ */
+export async function refreshWorkflowClausesIntoDraft(session) {
+  const entries = Object.entries(session?.submissionsByAirport || {});
+  if (!entries.length) return;
+  const lists = await Promise.all(
+    entries.map(([, id]) =>
+      api
+        .get(`/api/client/annex-a-submissions/${id}/custom-clauses`)
+        .then((res) => res.data?.data || []),
+    ),
+  );
+  const draft = loadClientDraft();
+  if (!draft) return;
+  const map = getCustomClausesByAirport(draft);
+
+  entries.forEach(([airportId], index) => {
+    const local = Array.isArray(map[airportId]) ? map[airportId] : [];
+    const serverRows = (lists[index] || []).filter(
+      (row) => row && row.status !== "withdrawn",
+    );
+    const localClient = local.filter(
+      (c) => c && c.source !== CLAUSE_SOURCES.indothai,
+    );
+    const localByClauseId = new Map(
+      localClient
+        .filter((c) => c.clauseId != null)
+        .map((c) => [Number(c.clauseId), c]),
+    );
+    const mergedClient = [];
+
+    serverRows.forEach((row) => {
+      if (row.source === CLAUSE_SOURCES.indothai) return;
+      const id = Number(row.clause_id);
+      const localClause = localByClauseId.get(id);
+      if (localClause && row.status === "pending") {
+        mergedClient.push({
+          ...localClause,
+          adminTitle: row.admin_title || localClause.adminTitle || null,
+          adminBody: row.admin_body || localClause.adminBody || null,
+          finalNumber: row.final_number || localClause.finalNumber || "",
+          declineReason: row.decline_reason || null,
+        });
+      } else {
+        const mapped = clauseFromServer(row);
+        if (mapped) mergedClient.push(mapped);
+      }
+    });
+
+    localClient.forEach((localClause) => {
+      // Server-backed rows are already merged (or deleted) above.
+      if (localClause.clauseId != null) return;
+      if (localClause.status !== "withdrawn") mergedClient.push(localClause);
+    });
+
+    const serverIndoThai = serverRows
+      .filter((row) => row.source === CLAUSE_SOURCES.indothai)
+      .map(clauseFromServer)
+      .filter(Boolean);
+
+    map[airportId] = [...mergedClient, ...serverIndoThai];
+  });
+
+  saveClientDraft({ customClausesByAirport: map });
+}
+
+/**
+ * Clear the client's local "submitted" flag for airports that IndoThai has
+ * made reviewable again (Returned/Reviewing), so a returned SGHA can be
+ * edited and resubmitted from the same browser session.
+ */
+export function reopenWorkflowReviewInDraft(session, submissionIds = []) {
+  const draft = loadClientDraft();
+  if (!draft) return;
+  const reopen = new Set(
+    (Array.isArray(submissionIds) ? submissionIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id)),
+  );
+  if (!reopen.size) return;
+  const progress =
+    draft.agreementProgress && typeof draft.agreementProgress === "object"
+      ? { ...draft.agreementProgress }
+      : {};
+  let changed = false;
+  Object.entries(session?.submissionsByAirport || {}).forEach(
+    ([airportId, submissionId]) => {
+      if (!reopen.has(Number(submissionId))) return;
+      const row = progress[airportId];
+      if (row?.submitted) {
+        progress[airportId] = { ...row, submitted: false };
+        changed = true;
+      }
+    },
+  );
+  if (changed) saveClientDraft({ agreementProgress: progress });
+}
+
+/**
  * Load round-trip submissions (one per airport) into the agreement wizard's local
  * state, and remember the admin's baseline for highlighting changes.
  * Returns the navigation state for the Agreement page.
  */
 export async function loadWorkflowIntoWizard(submissionIds, { mode, client = null }) {
-  const records = await Promise.all(submissionIds.map((id) => workflowApi.get(id)));
+  const [records, clauseLists] = await Promise.all([
+    Promise.all(submissionIds.map((id) => workflowApi.get(id))),
+    Promise.all(
+      submissionIds.map((id) =>
+        api
+          .get(`/api/client/annex-a-submissions/${id}/custom-clauses`)
+          .then((res) => res.data?.data || []),
+      ),
+    ),
+  ]);
   clearClientDraft({ clearAnnexA: true });
 
   const selectedCities = [];
   const formData = {};
   const annexBByAirport = {};
+  const customClausesByAirport = {};
   const submissionsByAirport = {};
   const baselineByAirport = {};
   let templateYear = null;
@@ -245,7 +374,7 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     (mode === "review" && record.workflow?.client_progress?.checkbox_selections) ||
     record.checkbox_selections;
 
-  records.forEach((record) => {
+  records.forEach((record, index) => {
     const progress = mode === "review" ? record.workflow?.client_progress : null;
     const variables = progress?.aircraft_options
       ? { ...(record.variables || {}), aircraft_options: progress.aircraft_options }
@@ -276,6 +405,10 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
       },
     };
     submissionsByAirport[String(airportId)] = record.submission_id;
+    customClausesByAirport[String(airportId)] = (clauseLists[index] || [])
+      .filter((row) => row && row.status !== "withdrawn")
+      .map(clauseFromServer)
+      .filter(Boolean);
     const baseline = record.workflow?.baseline || {};
     baselineByAirport[String(airportId)] = {
       checkbox_selections: baseline.checkbox_selections || record.checkbox_selections,
@@ -303,6 +436,7 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
     agreementIndex: mode === "review" ? 1 : 0,
     activeAirportId: firstId,
     annexBByAirport,
+    customClausesByAirport,
     editingSubmissionId: null,
   });
 

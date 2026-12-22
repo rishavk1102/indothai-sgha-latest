@@ -1263,7 +1263,9 @@ const AgreedServicesCharges = () => {
             const res = await api.get(
                `/api/client/annex-a-submissions/${selectedSubmission.submission_id}/custom-clauses`,
             );
-            const rows = res.data?.data || [];
+            const rows = (res.data?.data || []).filter(
+               (c) => c.source !== "indothai",
+            );
             setDialogCustomClauses(rows);
             const drafts = {};
             rows.forEach((c) => {
@@ -2203,7 +2205,8 @@ const AgreedServicesCharges = () => {
                               className="border rounded p-2 mb-2"
                            >
                               <div className="fw-semibold">
-                                 {clause.client_temp_code}: {clause.title}{" "}
+                                 {clause.client_temp_code}:{" "}
+                                 {clause.admin_title || clause.title}{" "}
                                  <Badge bg="secondary">{clause.part}</Badge>{" "}
                                  <Badge
                                     bg={
@@ -2226,7 +2229,7 @@ const AgreedServicesCharges = () => {
                                  className="small mt-1 mb-2"
                                  style={{ whiteSpace: "pre-wrap" }}
                               >
-                                 {clause.body}
+                                 {clause.admin_body || clause.body}
                               </div>
                               {clause.status === "pending" && (
                                  <>

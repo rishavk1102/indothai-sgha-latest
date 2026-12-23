@@ -74,6 +74,7 @@ const Sgha_annexB = ({
   onSectionCursorChange = null,
   reviewBaselineAircraftIds = null,
   keepOwnAircraft = false,
+  footerNote = null,
 }) => {
   const { role, roleId, userId, username } = useAuth();
   const [showPrices, setShowPrices] = useState(role !== "Client");
@@ -2735,6 +2736,7 @@ const Sgha_annexB = ({
                   maxUnlockedIndex={annexBPager.maxUnlocked}
                   docLabel="Annex B"
                   layout="sidebar"
+                  footerNote={footerNote}
                   onSelect={(index) => annexBPager.goTo(index)}
                   onPrev={() => annexBPager.prev()}
                   onNext={handleNext}

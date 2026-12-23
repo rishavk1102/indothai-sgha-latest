@@ -1,5 +1,5 @@
 import React from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import Layout from '../../components/Layout';
 import ProtectedRoute, { ClientOnlyRoute, EmployeeRoute } from '../../interfaces/PrivateRoute';
 import { useAuth } from '../../context/AuthContext';
@@ -7,7 +7,6 @@ import { CLIENT_ROUTES } from '../../utils/clientWorkspace';
 import { EMPLOYEE_HOME, EMPLOYEE_ROUTES } from '../../utils/employeeWorkspace';
 import AdditionalCharges from '../Admin/AdditionalCharges';
 import AdminDashboard from '../Admin/AdminDashboard';
-import AgreedServicesCharges from '../Admin/AgreedServicesCharges';
 import Aircraft_types from '../Admin/Aircraft_types';
 import AircraftCategory from '../Admin/AircraftCategory';
 import Airlines from '../Admin/Airlines';
@@ -69,6 +68,12 @@ const LegacySghaFormRedirect = () => {
 
 const DirectoryRedirect = () => <Navigate to={EMPLOYEE_ROUTES.directory} replace />;
 
+/** The old Submission inbox now lives in SGHA Applications; keep its query (?submission=, ?status=). */
+const OldInboxRedirect = () => {
+  const { search } = useLocation();
+  return <Navigate to={`${EMPLOYEE_ROUTES.inbox}${search}`} replace />;
+};
+
 const Dashboard = () => {
   return (
     <Layout>
@@ -114,7 +119,7 @@ const Dashboard = () => {
 
         <Route path="additional_charge" element={<EmployeeRoute element={AdditionalCharges} />} />
 
-        <Route path="agreed_services_charges" element={<EmployeeRoute element={AgreedServicesCharges} />} />
+        <Route path="agreed_services_charges" element={<EmployeeRoute element={OldInboxRedirect} />} />
 
         <Route path="CompanyAircraft" element={<EmployeeRoute element={CompanyAircraft} />} />
         <Route path="createSGHATemplate" element={<EmployeeRoute element={SGHA_Add} />} />

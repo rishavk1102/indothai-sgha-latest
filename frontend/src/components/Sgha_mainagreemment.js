@@ -31,6 +31,11 @@ const Sgha_mainagreemment = ({
     canEditParties = false,
     /** (overrides | null) => void — saves the overrides onto this airport's form data. */
     onPartiesChange = null,
+    /** Next document after Main Agreement (e.g. "Annex A" or "Annex B"). */
+    nextDocLabel = null,
+    onNextDoc = null,
+    /** Optional change summary shown in the pager footer. */
+    footerNote = null,
 }) => {
     const { username } = useAuth();
     const firstAirportId = selectedCities[0]?.airport_id;
@@ -370,7 +375,17 @@ const Sgha_mainagreemment = ({
         ),
     };
 
-     return (
+    const hasNextDoc = Boolean(nextDocLabel && typeof onNextDoc === "function");
+    const onLastArticle =
+        articlePages.length > 0 && pager.pageIndex >= articlePages.length - 1;
+    const nextLabel =
+        hasNextDoc && onLastArticle ? `Continue to ${nextDocLabel}` : undefined;
+    const nextShortcutLabel =
+        hasNextDoc && !onLastArticle && articlePages.length > 0 && pager.hasVisitedAll
+            ? `Go to ${nextDocLabel}`
+            : null;
+
+    return (
         <>
             <div className="main-agreement comSty">
                 {loadingTemplate ? (
@@ -386,6 +401,10 @@ const Sgha_mainagreemment = ({
                         layout="sidebar"
                         docLabel="Main Agreement"
                         intro={partiesIntro}
+                        nextLabel={nextLabel}
+                        nextShortcutLabel={nextShortcutLabel}
+                        onNextShortcut={hasNextDoc ? onNextDoc : null}
+                        footerNote={footerNote}
                         onSelect={(index) => {
                             pager.goTo(index);
                             setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
@@ -395,6 +414,10 @@ const Sgha_mainagreemment = ({
                             setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
                         }}
                         onNext={() => {
+                            if (hasNextDoc && onLastArticle) {
+                                if (typeof onNextDoc === "function") onNextDoc();
+                                return;
+                            }
                             pager.next();
                             setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 10);
                         }}
@@ -523,6 +546,7 @@ const Sgha_mainagreemment = ({
                 header="Unlock this name?"
                 visible={!!unlockTarget}
                 style={{ width: '440px' }}
+                className="sgha-agreement-dialog"
                 onHide={() => setUnlockTarget(null)}
                 footer={
                     <div className="d-flex justify-content-end gap-2">
@@ -555,6 +579,7 @@ const Sgha_mainagreemment = ({
                 header="Save for this SGHA only?"
                 visible={confirmSaveOpen}
                 style={{ width: '440px' }}
+                className="sgha-agreement-dialog"
                 onHide={() => setConfirmSaveOpen(false)}
                 footer={
                     <div className="d-flex justify-content-end gap-2">

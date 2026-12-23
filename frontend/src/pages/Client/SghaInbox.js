@@ -169,28 +169,12 @@ const SghaInbox = () => {
   }, [load]);
 
   const batches = useMemo(() => groupBatches(rows), [rows]);
-  const batchById = useMemo(() => new Map(batches.map((b) => [b.id, b])), [batches]);
-  const listRows = useMemo(
-    () =>
-      rows.map((r) => ({
-        ...r,
-        batchId: r.workflow?.batch_id || `row-${r.submission_id}`,
-        tabId: clientInboxTab(r.workflow_status),
-        year: r.agreement_year,
-        reviewBy: r.workflow?.review_by || null,
-        updatedAt: r.updated_at || r.created_at || null,
-        note: r.workflow?.note || null,
-        returnNote: r.workflow_status === "Returned" ? r.workflow?.return_note : null,
-        searchText: [`sgha ${r.agreement_year}`, airportName(r), r.workflow?.note || ""]
-          .join(" ")
-          .toLowerCase(),
-      })),
-    [rows],
-  );
+  // One list row per send: airports IndoThai sent together are reviewed together.
+  const listRows = batches;
   const counts = useMemo(() => {
     const out = { all: listRows.length };
     TABS.slice(1).forEach((t) => {
-      out[t.id] = listRows.filter((r) => r.tabId === t.id).length;
+      out[t.id] = listRows.filter((b) => b.tabs.has(t.id)).length;
     });
     return out;
   }, [listRows]);
@@ -205,7 +189,7 @@ const SghaInbox = () => {
     const term = search.trim().toLowerCase();
     return listRows.filter(
       (r) =>
-        (tab === "all" || r.tabId === tab) &&
+        (tab === "all" || r.tabs.has(tab)) &&
         (yearFilter === ALL || r.year === yearFilter) &&
         (!term || r.searchText.includes(term)),
     );
@@ -546,36 +530,84 @@ const SghaInbox = () => {
     );
   }
 
-  const actionsBody = (row) => {
-    const batch = batchById.get(row.batchId);
-    const isReviewable = CLIENT_REVIEWABLE.includes(row.workflow_status);
-    const defaultTab = row.workflow_status === "ChangesSubmitted" ? "changes" : "airports";
+  const batchDefaultTab = (batch) =>
+    batch.rows.every((r) => r.workflow_status === "ChangesSubmitted") ? "changes" : "airports";
+
+  const actionsBody = (batch) => {
+    const completedRows = batch.rows.filter((r) => clientInboxTab(r.workflow_status) === "completed");
+    const single = batch.rows.length === 1;
     return (
       <div className="d-flex justify-content-end align-items-center gap-2">
-        {isReviewable && batch && reviewButton(batch, "small")}
+        {reviewButton(batch, "small")}
         <Button
           icon="pi pi-eye"
           size="small"
           outlined
-          onClick={() => openDetail(row.batchId, defaultTab)}
+          onClick={() => openDetail(batch.id, batchDefaultTab(batch))}
           tooltip="Open details"
           tooltipOptions={{ position: "top" }}
           aria-label="Open details"
         />
-        {row.tabId === "completed" && (
+        {completedRows.length > 0 && (
           <Button
-            icon={pdfBusyKey === `row-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-download"}
+            icon={pdfBusyKey === `batch-${batch.id}` ? "pi pi-spin pi-spinner" : "pi pi-download"}
             size="small"
             outlined
             disabled={pdfBusyKey != null}
-            onClick={() => downloadPdfRows([row], `row-${row.submission_id}`)}
-            tooltip={`Download ${airportCode(row) || "SGHA"} PDF`}
+            onClick={() => downloadPdfRows(completedRows, `batch-${batch.id}`)}
+            tooltip={
+              single
+                ? `Download ${airportCode(batch.rows[0]) || "SGHA"} PDF`
+                : `Download ${completedRows.length} completed PDF${completedRows.length > 1 ? "s" : ""}`
+            }
             tooltipOptions={{ position: "top" }}
-            aria-label={`Download ${airportCode(row) || "SGHA"} PDF`}
+            aria-label="Download PDF"
           />
         )}
       </div>
     );
+  };
+
+  /** One tag per distinct status; mixed sends show how many airports are in each. */
+  const batchStatus = (batch) => {
+    const byStatus = new Map();
+    batch.rows.forEach((r) => byStatus.set(r.workflow_status, (byStatus.get(r.workflow_status) || 0) + 1));
+    const mixed = byStatus.size > 1;
+    return (
+      <div className="d-flex flex-wrap gap-1">
+        {[...byStatus.entries()].map(([status, n]) => (
+          <Tag
+            key={status}
+            value={`${CLIENT_WORKFLOW_LABELS[status] || status}${mixed ? ` · ${n}` : ""}`}
+            severity={WORKFLOW_SEVERITY[status]}
+          />
+        ))}
+      </div>
+    );
+  };
+
+  const batchAirports = (batch) => {
+    if (batch.rows.length === 1) return airportName(batch.rows[0]);
+    const codes = batch.rows.map((r) => airportCode(r) || airportName(r));
+    return (
+      <span title={batch.rows.map(airportName).join("\n")}>
+        <span className="fw-semibold">{batch.rows.length} airports</span>
+        <div className="small text-muted">{codes.join(", ")}</div>
+      </span>
+    );
+  };
+
+  const batchChanges = (batch) => {
+    const withChanges = batch.rows.filter((r) => r.workflow?.client_changes);
+    if (!withChanges.length) return <span className="text-muted">—</span>;
+    const t = withChanges.reduce(
+      (sum, r) => {
+        const c = changeTotals(r.workflow.client_changes);
+        return { added: sum.added + c.added, removed: sum.removed + c.removed };
+      },
+      { added: 0, removed: 0 },
+    );
+    return <SghaChangeBadge added={t.added} removed={t.removed} emptyLabel="No changes" />;
   };
 
   const hasFilters = !!search.trim() || yearFilter !== ALL;
@@ -670,7 +702,7 @@ const SghaInbox = () => {
         <div className="page-panel">
           <DataTable
             value={visible}
-            dataKey="submission_id"
+            dataKey="id"
             loading={loading}
             paginator={visible.length > 10}
             rows={10}
@@ -683,8 +715,7 @@ const SghaInbox = () => {
             emptyMessage={hasFilters ? "No SGHAs match your search." : "No SGHAs in this tab."}
             onRowClick={(e) => {
               if (e.originalEvent.target.closest("button")) return;
-              const defaultTab = e.data.workflow_status === "ChangesSubmitted" ? "changes" : "airports";
-              openDetail(e.data.batchId, defaultTab);
+              openDetail(e.data.id, batchDefaultTab(e.data));
             }}
           >
             <Column
@@ -706,16 +737,9 @@ const SghaInbox = () => {
                 </div>
               )}
             />
-            <Column header="Airport" body={(r) => airportName(r)} />
-            <Column header="Status" body={statusTag} />
-            <Column
-              header="Changes"
-              body={(r) => {
-                if (!r.workflow?.client_changes) return <span className="text-muted">—</span>;
-                const t = changeTotals(r.workflow.client_changes);
-                return <SghaChangeBadge added={t.added} removed={t.removed} emptyLabel="No changes" />;
-              }}
-            />
+            <Column header="Airport" body={batchAirports} />
+            <Column header="Status" body={batchStatus} />
+            <Column header="Changes" body={batchChanges} />
             <Column
               header="Review by"
               field="reviewBy"

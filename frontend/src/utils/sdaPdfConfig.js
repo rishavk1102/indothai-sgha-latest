@@ -1,7 +1,7 @@
 /**
  * Visual constants for the SGHA Annex B1.0 (SDA) PDF.
  * Page size and margins match the Word section setup (A4).
- * Colours follow the printed reference: red titles, grey banners, black body.
+ * Colours follow IndoThai branding: purple titles, grey banners, black body.
  * jsPDF has no Arial; Helvetica is the metric fallback.
  */
 
@@ -75,7 +75,7 @@ export const SDA_PDF = {
     black: [0, 0, 0],
     secondary: [51, 51, 51],
     subtitle: [64, 64, 64],
-    titleRed: [192, 0, 0],
+    titleRed: [123, 63, 152], // #7b3f98 (--it-purple)
     footer: [128, 128, 128],
     link: [5, 99, 193],
     white: [255, 255, 255],

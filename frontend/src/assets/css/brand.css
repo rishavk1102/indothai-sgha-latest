@@ -493,6 +493,16 @@ body {
   font-size: 12.5px;
   line-height: 1.45;
 }
+.sgha-copy-empty {
+  margin-top: 12px;
+  background: #f8f9fa;
+  border: 1px dashed var(--it-line);
+  color: #5b5866;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
 
 /* Add custom clause dialog: dropdowns and inputs share one height. */
 .sgha-clause-form .p-dropdown,
@@ -508,4 +518,51 @@ body {
   padding-bottom: 0;
   background: transparent;
   border: 0;
+}
+
+/* ---------- Agreement reader: one consistent control size ---------- */
+.sgha-agreement-page .p-button,
+.sgha-agreement-dialog .p-button,
+.Sghasisbar .p-button {
+  height: 40px;
+  min-height: 40px;
+  padding: 0 16px !important;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 600;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+.sgha-agreement-page .p-button.p-button-icon-only,
+.sgha-agreement-dialog .p-button.p-button-icon-only,
+.Sghasisbar .p-button.p-button-icon-only {
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 !important;
+}
+.sgha-agreement-page .p-button .p-button-icon,
+.sgha-agreement-dialog .p-button .p-button-icon,
+.Sghasisbar .p-button .p-button-icon {
+  font-size: 13px;
+}
+.sgha-agreement-page .p-button.p-button-icon-only .p-button-icon,
+.sgha-agreement-dialog .p-button.p-button-icon-only .p-button-icon,
+.Sghasisbar .p-button.p-button-icon-only .p-button-icon {
+  margin: 0;
+  font-size: 14px;
+}
+.sgha-agreement-page .side-div ul li a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }

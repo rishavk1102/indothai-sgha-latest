@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "primereact/button";
 
 /**
@@ -18,6 +18,9 @@ export default function AgreementSectionPager({
   showFooterNav = true,
   nextLabel,
   nextDisabled = false,
+  nextShortcutLabel = null,
+  onNextShortcut = null,
+  footerNote = null,
   layout = "sidebar", // sidebar | stack
   intro = null,
   children,
@@ -28,6 +31,32 @@ export default function AgreementSectionPager({
     Boolean(intro) && pageIndex === 0 && maxUnlockedIndex === 0,
   );
   const introVisible = Boolean(intro) && showIntro;
+  const sidebarRef = useRef(null);
+  const activeItemRef = useRef(null);
+
+  // Keep the current section visible in the left rail when moving with Next/Prev.
+  useEffect(() => {
+    const container = sidebarRef.current;
+    const item = activeItemRef.current;
+    if (!container || !item) return;
+    const cRect = container.getBoundingClientRect();
+    const iRect = item.getBoundingClientRect();
+    const pad = 16;
+    let delta = 0;
+    if (iRect.top < cRect.top + pad) {
+      delta = iRect.top - (cRect.top + pad);
+    } else if (iRect.bottom > cRect.bottom - pad) {
+      delta = iRect.bottom - (cRect.bottom - pad);
+    }
+    if (!delta) return;
+    const reduceMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    container.scrollTo({
+      top: Math.max(0, container.scrollTop + delta),
+      behavior: reduceMotion ? "auto" : "smooth",
+    });
+  }, [safeIndex, introVisible, maxUnlockedIndex, pages.length]);
 
   useEffect(() => {
     if (pageIndex > 0) setShowIntro(false);
@@ -108,6 +137,7 @@ export default function AgreementSectionPager({
     return (
       <button
         key={page.key || index}
+        ref={isCurrent ? activeItemRef : null}
         type="button"
         className={`asp-nav-item ${nested ? "is-nested" : ""} ${
           isCurrent ? "is-current" : ""
@@ -129,6 +159,7 @@ export default function AgreementSectionPager({
 
   const introNavItem = intro && (
     <button
+      ref={introVisible ? activeItemRef : null}
       type="button"
       className={`asp-nav-item asp-nav-item--intro ${introVisible ? "is-current" : ""}`}
       onClick={() => setShowIntro(true)}
@@ -142,7 +173,7 @@ export default function AgreementSectionPager({
   );
 
   const sidebar = total > 0 && (
-    <nav className="asp-sidebar" aria-label={`${docLabel} navigation`}>
+    <nav ref={sidebarRef} className="asp-sidebar" aria-label={`${docLabel} navigation`}>
       <div className="asp-sidebar__title">{docLabel}</div>
       {introNavItem}
       {hierarchical
@@ -233,7 +264,7 @@ export default function AgreementSectionPager({
     introFooter
   ) : (
     showFooterNav && (
-      <div className="asp-footer d-flex justify-content-between gap-2 mt-3">
+      <div className="asp-footer d-flex flex-wrap align-items-center justify-content-between gap-2 mt-3">
         <Button
           icon="pi pi-arrow-left"
           className="py-2"
@@ -249,21 +280,39 @@ export default function AgreementSectionPager({
           }}
           label={safeIndex <= 0 && intro ? intro.label : "Previous section"}
         />
-        <Button
-          icon="pi pi-arrow-right"
-          iconPos="right"
-          className="py-2"
-          severity="warning"
-          disabled={
-            nextDisabled ||
-            (total > 0 && safeIndex >= total - 1 && !nextLabel)
-          }
-          onClick={() => typeof onNext === "function" && onNext()}
-          label={
-            nextLabel ||
-            (safeIndex >= total - 1 ? "End of sections" : "Next section")
-          }
-        />
+        {footerNote ? (
+          <div className="small text-muted text-center flex-grow-1">
+            {footerNote}
+          </div>
+        ) : null}
+        <div className="d-flex flex-wrap align-items-center gap-2 ms-auto">
+          {nextShortcutLabel && typeof onNextShortcut === "function" && (
+            <Button
+              icon="pi pi-angle-double-right"
+              iconPos="right"
+              className="py-2"
+              severity="warning"
+              outlined
+              onClick={onNextShortcut}
+              label={nextShortcutLabel}
+            />
+          )}
+          <Button
+            icon="pi pi-arrow-right"
+            iconPos="right"
+            className="py-2"
+            severity="warning"
+            disabled={
+              nextDisabled ||
+              (total > 0 && safeIndex >= total - 1 && !nextLabel)
+            }
+            onClick={() => typeof onNext === "function" && onNext()}
+            label={
+              nextLabel ||
+              (safeIndex >= total - 1 ? "End of sections" : "Next section")
+            }
+          />
+        </div>
       </div>
     )
   );

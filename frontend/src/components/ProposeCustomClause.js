@@ -312,6 +312,7 @@ export default function ProposeCustomClause({
         }
         style={{ width: "32rem" }}
         modal
+        className="sgha-agreement-dialog"
         footer={
           <div className="d-flex justify-content-end gap-2">
             <Button

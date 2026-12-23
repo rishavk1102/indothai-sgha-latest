@@ -66,11 +66,30 @@ export function clientInboxTab(status) {
   return "all";
 }
 
+export const ENDED_STATUSES = ["Suspended", "Cancelled", "Expired"];
+
+/** Submitted by the client on their own, outside the IndoThai send/review flow. */
+export const isClientSubmitted = (row) => !row.workflow_status;
+
+/** Staff inbox stage: draft | client | decide | active | ended. */
+export function sghaStage(row) {
+  const ws = row.workflow_status;
+  if (ws === "Draft") return "draft";
+  if (ws === "Sent" || ws === "Reviewing" || ws === "Returned") return "client";
+  if (ws === "ChangesSubmitted") return "decide";
+  if (ENDED_STATUSES.includes(row.status)) return "ended";
+  if (ws === "Completed" || row.status === "Completed") return "active";
+  return "decide";
+}
+
 /* ----------------------------- API ----------------------------- */
 
 export const workflowApi = {
   clients: () => api.get("/api/sgha-workflow/clients").then((r) => r.data?.data || []),
   list: () => api.get("/api/sgha-workflow/list").then((r) => r.data?.data || []),
+  /** Staff only: round-trip SGHAs plus ones the client submitted directly. */
+  listAll: () =>
+    api.get("/api/sgha-workflow/list", { params: { scope: "all" } }).then((r) => r.data?.data || []),
   get: (id) => api.get(`/api/sgha-workflow/${id}`).then((r) => r.data?.data),
   send: (body) => api.post("/api/sgha-workflow/send", body).then((r) => r.data),
   saveDraft: (body) => api.post("/api/sgha-workflow/draft", body).then((r) => r.data),
@@ -80,7 +99,7 @@ export const workflowApi = {
   recall: (id) => api.post(`/api/sgha-workflow/${id}/recall`).then((r) => r.data),
   open: (id) => api.post(`/api/sgha-workflow/${id}/open`).then((r) => r.data),
   submit: (id, body) => api.post(`/api/sgha-workflow/${id}/submit`, body).then((r) => r.data),
-  accept: (id) => api.post(`/api/sgha-workflow/${id}/accept`).then((r) => r.data),
+  accept: (id, body = {}) => api.post(`/api/sgha-workflow/${id}/accept`, body).then((r) => r.data),
   returnToClient: (id, note) =>
     api.post(`/api/sgha-workflow/${id}/return`, { note }).then((r) => r.data),
   addClause: (id, body) =>
@@ -95,6 +114,23 @@ export const workflowApi = {
         data: body,
       })
       .then((r) => r.data),
+};
+
+/** Lifecycle, dates, pricing and edit history shared by both SGHA flows. */
+export const agreementTermsApi = {
+  pricing: (id) =>
+    api
+      .get(`/api/client/annex-a-submissions/${id}/variables/template`)
+      .then((r) => ({
+        values: r.data?.data?.variables || {},
+        fields: r.data?.data?.templateVariables || [],
+      })),
+  savePricing: (id, variables) =>
+    api.put(`/api/client/annex-a-submissions/${id}/variables`, { variables }).then((r) => r.data),
+  setStatus: (id, body) =>
+    api.put(`/api/client/annex-a-submissions/${id}/status`, body).then((r) => r.data),
+  editHistory: (id) =>
+    api.get(`/api/client/annex-a-submissions/${id}/history`).then((r) => r.data?.data || []),
 };
 
 /* --------------------------- Session --------------------------- */

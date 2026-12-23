@@ -5,7 +5,7 @@ import { Button } from 'primereact/button';
 import { Checkbox } from 'primereact/checkbox';
 import { Dialog } from 'primereact/dialog';
 import { TabPanel, TabView } from 'primereact/tabview';
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Col, Row } from "react-bootstrap";
 import { useNavigate, useLocation } from "react-router-dom";
 import api from '../../api/axios';
@@ -59,11 +59,15 @@ import {
   SECTION_DOC_KEYS,
 } from '../../utils/agreementSectionProgress';
 import {
+  CLAUSE_SOURCES,
   clausesForAdminWorkflow,
   clausesForSubmit,
+  getAirportCustomClauses,
   listClientPendingClauses,
   listIndoThaiClauses,
+  setAirportCustomClauses,
 } from '../../utils/customClauses';
+import { readPartyOverrides } from '../../utils/sghaParties';
 import { fetchAircraftOptionsWithFallback } from '../../api/clientCatalog';
 import {
   activeWorkflowSession,
@@ -118,6 +122,26 @@ const ProgressDots = ({ progress, hasAnnexA }) => {
     </span>
   );
 };
+
+/** Fit the agreement reader to the visible shell so the footer keeps its bottom space. */
+function fitAgreementDocumentHeight(el) {
+  if (!el) return;
+  if (window.innerWidth <= 920) {
+    el.style.height = "";
+    el.style.maxHeight = "";
+    return;
+  }
+  const main = el.closest("main.app-shell-main") || el.closest("main");
+  if (!main) return;
+  const mainRect = main.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  const topInMain = rect.top - mainRect.top + main.scrollTop;
+  const padBottom = parseFloat(window.getComputedStyle(main).paddingBottom) || 0;
+  const available = Math.floor(main.clientHeight - topInMain - padBottom - 8);
+  const next = `${Math.max(360, available)}px`;
+  if (el.style.height !== next) el.style.height = next;
+  if (el.style.maxHeight !== next) el.style.maxHeight = next;
+}
 
 const Agreement = () => {
   const navigate = useNavigate();
@@ -237,10 +261,6 @@ const Agreement = () => {
     airportChipLabel(activeAirport) ||
     "Selected airport";
 
-  const goToNewSgha = () => {
-    navigate(detailsRoute);
-  };
-
   const [visibleRight, setVisibleRight] = useState(false);
     const [showAnnexASummary, setShowAnnexASummary] = useState(false);
     const [pendingIndex, setPendingIndex] = useState(null);
@@ -289,7 +309,6 @@ const Agreement = () => {
     );
 
     const activeDocPos = docOrder.indexOf(activeIndex);
-    const prevDoc = activeDocPos > 0 ? docOrder[activeDocPos - 1] : null;
     const nextDoc =
       activeDocPos >= 0 && activeDocPos < docOrder.length - 1
         ? docOrder[activeDocPos + 1]
@@ -297,13 +316,14 @@ const Agreement = () => {
 
   const refreshProgress = () => setProgressTick((n) => n + 1);
 
-  // Multi-airport copy tools for Annex A and Annex B
-  const [copyModal, setCopyModal] = useState(null); // { kind: "A"|"B", mode: "from"|"to", sourceId, targetIds }
-  const [resetConfirmKind, setResetConfirmKind] = useState(null); // "A" | "B" | null
-  const [copyUndo, setCopyUndo] = useState(null); // { kind, srcLabel, entries: [{ id, annex, progress }] }
+  // Multi-airport copy tools for Main Agreement, Annex A and Annex B
+  const [copyModal, setCopyModal] = useState(null); // { kind: "M"|"A"|"B", mode: "from"|"to", sourceId, targetIds }
+  const [resetConfirmKind, setResetConfirmKind] = useState(null); // "M" | "A" | "B" | null
+  const [copyUndo, setCopyUndo] = useState(null); // { kind, srcLabel, entries: [{ id, annex, clauses, partyOverride, progress }] }
   const [copyTick, setCopyTick] = useState(0);
 
-  const ANNEX_DOC_KEY = { A: "annexA", B: "annexB" };
+  const ANNEX_DOC_KEY = { M: "main", A: "annexA", B: "annexB" };
+  const COPY_PART_LABEL = { M: "Main Agreement", A: "Annex A", B: "Annex B" };
   const EMPTY_ANNEX_B = {
     selectedAircraftIds: [],
     selectedAdditionalChargeIds: [],
@@ -313,20 +333,146 @@ const Agreement = () => {
   /** "Annex A copied from Kolkata (CCU)" notes that still need a review, per airport. */
   const copyReviewNotes = (airportId) => {
     const p = getAirportAgreementProgress(airportId);
-    const from = p.copiedFrom || {};
+    const from =
+      p.copiedFrom && typeof p.copiedFrom === "object" ? p.copiedFrom : {};
     return Object.keys(from)
-      .filter((kind) => !p[ANNEX_DOC_KEY[kind]])
-      .map((kind) => `Annex ${kind} copied from ${from[kind]}`);
+      .filter((kind) => ANNEX_DOC_KEY[kind] && !p[ANNEX_DOC_KEY[kind]])
+      .map((kind) => `${COPY_PART_LABEL[kind] || `Annex ${kind}`} copied from ${from[kind]}`);
+  };
+
+  /** Main Agreement clauses the current flow owns and overwrites when copying/resetting. */
+  const mainCopyReplaces = (clause) => {
+    if (!clause || String(clause.part) !== "Main") return false;
+    if (isAdminFlow) return clause.source === CLAUSE_SOURCES.indothai;
+    return (
+      clause.source !== CLAUSE_SOURCES.indothai &&
+      clause.status !== "approved" &&
+      clause.status !== "declined"
+    );
+  };
+
+  const uniqueClauseCodes = (existing, prefix, count) => {
+    let max = 0;
+    const pattern = new RegExp(`^${prefix}(\\d+)$`, "i");
+    (existing || []).forEach((clause) => {
+      const match = String(clause?.clientTempCode || "").match(pattern);
+      if (match) max = Math.max(max, parseInt(match[1], 10));
+    });
+    return Array.from({ length: count }, () => `${prefix}${(max += 1)}`);
+  };
+
+  /**
+   * Target Main clauses after copying/resetting: keep other document parts and
+   * untouched sources. Client proposals already pending on the server are
+   * withdrawn so the next submit removes them there too.
+   */
+  const buildMainClauseList = (current, sourceClauses = []) => {
+    const retained = current.filter((clause) => !mainCopyReplaces(clause));
+    const withdrawn = isAdminFlow
+      ? []
+      : current
+          .filter(
+            (clause) =>
+              mainCopyReplaces(clause) &&
+              (clause.status === "pending" || clause.status === "withdrawn") &&
+              clause.clauseId != null,
+          )
+          .map((clause) =>
+            clause.status === "withdrawn" ? clause : { ...clause, status: "withdrawn" },
+          );
+    const base = [...retained, ...withdrawn];
+    if (!sourceClauses.length) return base;
+    const prefix = isAdminFlow ? "IT" : "C";
+    const codes = uniqueClauseCodes(base, prefix, sourceClauses.length);
+    const stamp = Date.now();
+    const clones = sourceClauses.map((clause, index) => ({
+      ...clause,
+      localId: `c_${stamp}_${index}_${Math.random().toString(36).slice(2, 6)}`,
+      clauseId: null,
+      part: "Main",
+      clientTempCode: codes[index],
+      ...(isAdminFlow
+        ? {
+            source: CLAUSE_SOURCES.indothai,
+            status: "approved",
+            declineReason: null,
+          }
+        : {
+            source: CLAUSE_SOURCES.client,
+            status: "pending",
+            title: clause.title || "",
+            body: clause.body || "",
+            adminTitle: null,
+            adminBody: null,
+            finalNumber: "",
+            declineReason: null,
+          }),
+    }));
+    return [...base, ...clones];
+  };
+
+  const mainClausesForCopy = (airportId) =>
+    getAirportCustomClauses(airportId).filter(
+      (clause) =>
+        clause &&
+        clause.status !== "withdrawn" &&
+        String(clause.part) === "Main" &&
+        (isAdminFlow
+          ? clause.source === CLAUSE_SOURCES.indothai
+          : clause.source !== CLAUSE_SOURCES.indothai &&
+            clause.status !== "declined"),
+    );
+
+  const docSectionFinished = (airportId, docKey) => {
+    const cursor = getDocSectionCursor(airportId, docKey);
+    const total = Number(cursor.totalPages) || 0;
+    return total > 0 && (Number(cursor.maxUnlocked) || 0) >= total - 1;
+  };
+
+  /**
+   * Only filled airports can be copy sources. A document counts as filled when
+   * it is completed/reviewed, or (for Main Agreement) has real content to copy.
+   * A copied-but-unreviewed target is never offered as a source.
+   */
+  const isCopySourceFilled = (airportId, kind) => {
+    if (airportId == null) return false;
+    const docKey = ANNEX_DOC_KEY[kind];
+    if (!docKey) return false;
+    const progress = getAirportAgreementProgress(airportId);
+    if (progress[docKey] || progress.submitted) return true;
+    if (progress.copiedFrom?.[kind]) return false;
+    if (docSectionFinished(airportId, docKey)) return true;
+    if (kind === "M") {
+      if (Object.keys(readPartyOverrides(formData?.[airportId])).length > 0) {
+        return true;
+      }
+      if (mainClausesForCopy(airportId).length > 0) return true;
+    }
+    return false;
+  };
+
+  const isCopyModalSourceReady = (modal) => {
+    if (!modal) return false;
+    if (modal.mode === "from") {
+      return selectedCities.some(
+        (c) =>
+          String(c.airport_id) === String(modal.sourceId) &&
+          String(c.airport_id) !== String(activeAirportId) &&
+          isCopySourceFilled(c.airport_id, modal.kind),
+      );
+    }
+    return isCopySourceFilled(activeAirportId, modal.kind);
   };
 
   const openCopyModal = (kind, mode) => {
     const others = selectedCities.filter((c) => String(c.airport_id) !== String(activeAirportId));
     if (!others.length) return;
     if (mode === "from") {
+      const filled = others.filter((c) => isCopySourceFilled(c.airport_id, kind));
       setCopyModal({
         kind,
         mode,
-        sourceId: others[0].airport_id,
+        sourceId: filled[0]?.airport_id ?? null,
         targetIds: [activeAirportId],
       });
     } else {
@@ -340,22 +486,60 @@ const Agreement = () => {
   };
 
   const applyAgreementCopy = () => {
-    if (!copyModal || !copyModal.sourceId || !copyModal.targetIds?.length) return;
+    if (!copyModal || !isCopyModalSourceReady(copyModal) || !copyModal.targetIds?.length) return;
     const { kind, sourceId, targetIds } = copyModal;
     const docKey = ANNEX_DOC_KEY[kind];
     const srcAirport = selectedCities.find((c) => String(c.airport_id) === String(sourceId));
     const srcLabel = airportChipLabel(srcAirport) || "another airport";
     const allA = readAnnexAStates();
-    const entries = targetIds.map((tid) => ({
-      id: tid,
-      annex:
-        kind === "A"
-          ? sliceAnnexAAirportState(allA, tid)
-          : getAnnexBSelections(tid, loadClientDraft()) || EMPTY_ANNEX_B,
-      progress: getAirportAgreementProgress(tid),
-    }));
+    const entries = targetIds.map((tid) => {
+      const progress = getAirportAgreementProgress(tid);
+      if (kind === "M") {
+        const row = formData?.[tid] || {};
+        return {
+          id: tid,
+          clauses: getAirportCustomClauses(tid),
+          partyOverride: row.parties_override
+            ? JSON.parse(JSON.stringify(row.parties_override))
+            : null,
+          progress,
+        };
+      }
+      return {
+        id: tid,
+        annex:
+          kind === "A"
+            ? sliceAnnexAAirportState(allA, tid)
+            : getAnnexBSelections(tid, loadClientDraft()) || EMPTY_ANNEX_B,
+        progress,
+      };
+    });
 
-    if (kind === "A") {
+    if (kind === "M") {
+      const sourceOverride = formData?.[sourceId]?.parties_override;
+      const copyOverride =
+        sourceOverride &&
+        typeof sourceOverride === "object" &&
+        Object.keys(sourceOverride).length > 0;
+      const sourceClauses = mainClausesForCopy(sourceId);
+      setFormData((prev) => {
+        const next = { ...prev };
+        targetIds.forEach((tid) => {
+          const row = { ...(prev[tid] || {}) };
+          if (copyOverride) {
+            row.parties_override = JSON.parse(JSON.stringify(sourceOverride));
+          } else {
+            delete row.parties_override;
+          }
+          next[tid] = row;
+        });
+        return next;
+      });
+      targetIds.forEach((tid) => {
+        const current = getAirportCustomClauses(tid);
+        setAirportCustomClauses(tid, buildMainClauseList(current, sourceClauses));
+      });
+    } else if (kind === "A") {
       const srcState = sliceAnnexAAirportState(allA, sourceId);
       targetIds.forEach((tid) => persistAnnexAAirportState(tid, srcState));
       if (activeAirportId != null) activateAnnexAAirportState(activeAirportId);
@@ -384,14 +568,34 @@ const Agreement = () => {
 
   const undoAgreementCopy = () => {
     if (!copyUndo) return;
-    copyUndo.entries.forEach(({ id, annex, progress }) => {
-      if (copyUndo.kind === "A") persistAnnexAAirportState(id, annex || {});
-      else upsertAnnexBSelections(id, annex || EMPTY_ANNEX_B);
-      upsertAirportAgreementProgress(id, { ...progress, copiedFrom: progress.copiedFrom || {} });
-    });
-    if (copyUndo.kind === "A" && activeAirportId != null) {
-      activateAnnexAAirportState(activeAirportId);
+    if (copyUndo.kind === "M") {
+      copyUndo.entries.forEach(({ id, clauses, partyOverride }) => {
+        setFormData((prev) => {
+          const row = { ...(prev[id] || {}) };
+          if (partyOverride) {
+            row.parties_override = JSON.parse(JSON.stringify(partyOverride));
+          } else {
+            delete row.parties_override;
+          }
+          return { ...prev, [id]: row };
+        });
+        if (Array.isArray(clauses)) setAirportCustomClauses(id, clauses);
+      });
+    } else {
+      copyUndo.entries.forEach(({ id, annex }) => {
+        if (copyUndo.kind === "A") persistAnnexAAirportState(id, annex || {});
+        else upsertAnnexBSelections(id, annex || EMPTY_ANNEX_B);
+      });
+      if (copyUndo.kind === "A" && activeAirportId != null) {
+        activateAnnexAAirportState(activeAirportId);
+      }
     }
+    copyUndo.entries.forEach(({ id, progress }) => {
+      upsertAirportAgreementProgress(id, {
+        ...progress,
+        copiedFrom: progress.copiedFrom ?? null,
+      });
+    });
     setCopyUndo(null);
     setCopyTick((n) => n + 1);
     refreshProgress();
@@ -406,7 +610,19 @@ const Agreement = () => {
     const kind = resetConfirmKind;
     setResetConfirmKind(null);
     if (!kind || activeAirportId == null) return;
-    if (kind === "A") {
+    if (kind === "M") {
+      setFormData((prev) => {
+        const current = prev[activeAirportId] || {};
+        if (!Object.prototype.hasOwnProperty.call(current, "parties_override")) return prev;
+        const row = { ...current };
+        delete row.parties_override;
+        return { ...prev, [activeAirportId]: row };
+      });
+      setAirportCustomClauses(
+        activeAirportId,
+        buildMainClauseList(getAirportCustomClauses(activeAirportId), []),
+      );
+    } else if (kind === "A") {
       persistAnnexAAirportState(activeAirportId, {});
       activateAnnexAAirportState(activeAirportId);
     } else {
@@ -436,8 +652,8 @@ const Agreement = () => {
       patch.ready = true;
       if (!hasAnnexA) patch.annexA = true;
     }
-    // Finishing a copied annex counts as reviewing it.
-    const kind = docKey === "annexA" ? "A" : docKey === "annexB" ? "B" : null;
+    // Finishing a copied document counts as reviewing it.
+    const kind = docKey === "main" ? "M" : docKey === "annexA" ? "A" : docKey === "annexB" ? "B" : null;
     if (kind && prev.copiedFrom?.[kind]) {
       const copiedFrom = { ...prev.copiedFrom };
       delete copiedFrom[kind];
@@ -595,13 +811,13 @@ const Agreement = () => {
     }, [missingContext, navigate]);
 
     const agreementDraftPartial = {
-      selectedCities,
-      formData,
-      templateYear,
-      templateName,
-      wizardStep: 2,
+        selectedCities,
+        formData,
+        templateYear,
+        templateName,
+        wizardStep: 2,
       stage: showReview ? "agreement-review" : "agreement",
-      agreementIndex: activeIndex,
+        agreementIndex: activeIndex,
       activeAirportId,
       agreementProgress: getAgreementProgress(),
     };
@@ -868,8 +1084,8 @@ const Agreement = () => {
                 if (node.level === 0 && node.groupHeading?.lines?.length) {
                     pushStaticLines(node.groupHeading.lines);
                 }
-                const itemData = {
-                    id: itemId,
+                            const itemData = {
+                                id: itemId,
                     index: node.displayIndex,
                     clauseKey: annexAClauseKey(sectionKey, node.index),
                     text: node.text,
@@ -877,7 +1093,7 @@ const Agreement = () => {
                         ? node.subItems.map(mapNode)
                         : null,
                 };
-                itemsMap[itemId] = itemData;
+                            itemsMap[itemId] = itemData;
                 return itemData;
             };
 
@@ -1154,7 +1370,7 @@ const Agreement = () => {
             };
             
             const restoredFromSubmission = !!states[ANNEX_A_FROM_SUBMISSION_KEY];
-
+            
             // Helper function to check if an item is selected (new format ramp/comp/cargo or legacy checked)
             const isItemSelected = (item) => {
                 if (!item || typeof item !== 'object') return false;
@@ -1284,7 +1500,7 @@ const Agreement = () => {
                         savedItemState = sectionStates[parsedItem.clauseKey];
                         consumedSavedKeys.add(parsedItem.clauseKey);
                     }
-
+                    
                     const isSelectedInSavedState = isItemSelected(savedItemState);
                     const isDefaultSelected =
                         !savedItemState &&
@@ -1568,7 +1784,7 @@ const Agreement = () => {
             // Leaving Annex A shows the summary of changes (no section gate for reviewers).
             if (activeIndex === DOC_ANNEX_A) {
                 setPendingIndex(nextDoc);
-                setShowAnnexASummary(true);
+            setShowAnnexASummary(true);
                 return;
             }
             if (
@@ -1603,10 +1819,6 @@ const Agreement = () => {
             return;
         }
         setActiveIndex(nextDoc);
-    };
-
-    const handlePrev = () => {
-        if (prevDoc != null) setActiveIndex(prevDoc);
     };
 
     const handleConfirmSummary = () => {
@@ -1916,13 +2128,48 @@ const Agreement = () => {
         }
     };
 
+    const docPartRef = useRef(null);
+    useLayoutEffect(() => {
+        fitAgreementDocumentHeight(docPartRef.current);
+    });
+    useEffect(() => {
+        const onResize = () => fitAgreementDocumentHeight(docPartRef.current);
+        window.addEventListener("resize", onResize);
+        const main = docPartRef.current?.closest("main.app-shell-main");
+        const ro =
+            main && typeof ResizeObserver !== "undefined"
+                ? new ResizeObserver(onResize)
+                : null;
+        if (ro) ro.observe(main);
+        return () => {
+            window.removeEventListener("resize", onResize);
+            if (ro) ro.disconnect();
+        };
+    }, []);
+
     if (missingContext) {
         return null;
     }
     
+    const changeFooterNote =
+        showChanges && reviewChanges[String(activeAirportId)] ? (
+            <>
+                {airportChipLabel(activeAirport)}:{" "}
+                {reviewChanges[String(activeAirportId)]?.total ? (
+                    <>
+                        {airportChangeBadge(activeAirportId)}{" "}
+                        {isAdminFlow
+                            ? "since last sent to the client"
+                            : "compared with IndoThai's version"}
+                    </>
+                ) : (
+                    "no changes yet"
+                )}
+            </>
+        ) : null;
 
     return (
-        <>
+        <div className="sgha-agreement-page">
             <Row>
                 <Col md={12} lg={10}>
                     <ClientBreadcrumbs
@@ -1958,11 +2205,11 @@ const Agreement = () => {
             <div className="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
                 <div className="d-flex flex-wrap align-items-center gap-2">
                     {!isMultiAirport ? (
-                        <span className="client-airport-chip">
-                            <i className="pi pi-map-marker" />
-                            {airportLabel}
+                <span className="client-airport-chip">
+                    <i className="pi pi-map-marker" />
+                    {airportLabel}
                             {airportChangeBadge(activeAirportId)}
-                        </span>
+                </span>
                     ) : (
                         selectedCities.map((airport) => {
                             const prog = getAirportAgreementProgress(airport.airport_id);
@@ -2014,7 +2261,7 @@ const Agreement = () => {
                             onClick={openReviewPanel}
                         />
                     )}
-                </div>
+            </div>
                 <div className="d-flex flex-wrap align-items-center gap-2">
                     <span className="text-muted small">
                         {draftStatus === "saving" || savingExit
@@ -2455,8 +2702,10 @@ const Agreement = () => {
                 activeIndex={stepperIndex}
                 onSelect={(index) => handleClick(agreementSteps[index]?.docIndex)}
             />
-            {isMultiAirport && (activeIndex === DOC_ANNEX_A || activeIndex === DOC_ANNEX_B) && (() => {
-                const kind = activeIndex === DOC_ANNEX_A ? "A" : "B";
+            {isMultiAirport && (() => {
+                const kind =
+                    activeIndex === DOC_MAIN ? "M" : activeIndex === DOC_ANNEX_A ? "A" : "B";
+                const kindLabel = COPY_PART_LABEL[kind];
                 const activeProg = getAirportAgreementProgress(activeAirportId);
                 const copiedFrom = activeProg[ANNEX_DOC_KEY[kind]]
                     ? null
@@ -2466,7 +2715,7 @@ const Agreement = () => {
                     <>
                         <div className="sgha-copybar">
                             <span className="sgha-copybar-lbl">
-                                Annex {kind} copy tools
+                                {kindLabel} copy tools
                             </span>
                             <Button
                                 type="button"
@@ -2498,7 +2747,7 @@ const Agreement = () => {
                         {undoHere && (
                             <div className="sgha-copy-banner d-flex flex-wrap align-items-center gap-2">
                                 <span>
-                                    Copied Annex {kind} from <strong>{undoHere.srcLabel}</strong> to{" "}
+                                    Copied {kindLabel} from <strong>{undoHere.srcLabel}</strong> to{" "}
                                     {undoHere.entries.length} airport{undoHere.entries.length > 1 ? "s" : ""}.
                                     Each one has to be reviewed before it can be sent.
                                 </span>
@@ -2543,7 +2792,7 @@ const Agreement = () => {
                             </div>
                         }
                     >
-                        <div className="mx-0 mt-0 documentPart">
+                        <div className="mx-0 mt-0 documentPart" ref={docPartRef}>
                             {/* Left Menu — ordered per flow; admin locks forward docs until prior sections visited */}
                             <div className="side-div">
                                 <ul>
@@ -2551,8 +2800,8 @@ const Agreement = () => {
                                     const locked = !canOpenDoc(docIndex);
                                     return (
                                         <li key={docIndex}>
-                                            <a
-                                            href="#!"
+                                    <a
+                                    href="#!"
                                             className={`${activeIndex === docIndex ? "active" : ""} ${
                                               locked ? "text-muted" : ""
                                             }`}
@@ -2572,8 +2821,8 @@ const Agreement = () => {
                                               <i className="pi pi-lock me-1" style={{ fontSize: 11 }} />
                                             ) : null}
                                             {DOC_META[docIndex].label}
-                                            </a>
-                                        </li>
+                                    </a>
+                                </li>
                                     );
                                 })}
                                 </ul>
@@ -2605,6 +2854,9 @@ const Agreement = () => {
                                       onPartiesChange={(overrides) =>
                                         savePartiesOverride(activeAirport?.airport_id ?? activeAirportId, overrides)
                                       }
+                                      nextDocLabel={nextDoc != null ? DOC_META[nextDoc].label : null}
+                                      onNextDoc={nextDoc != null ? handleNext : null}
+                                      footerNote={changeFooterNote}
                                     />
 
                                     </motion.div>
@@ -2636,6 +2888,9 @@ const Agreement = () => {
                                       reviewAudience={isAdminFlow ? "admin" : "client"}
                                       lockServiceTypes={isReviewFlow}
                                       hideIntro={isReviewFlow}
+                                      nextDocLabel={nextDoc != null ? DOC_META[nextDoc].label : null}
+                                      onNextDoc={nextDoc != null ? handleNext : null}
+                                      footerNote={changeFooterNote}
                                     />
 
                                     </motion.div>
@@ -2672,6 +2927,7 @@ const Agreement = () => {
                                             : null
                                       }
                                       keepOwnAircraft={isReviewFlow}
+                                      footerNote={changeFooterNote}
                                     />
 
                                     </motion.div>
@@ -2679,55 +2935,6 @@ const Agreement = () => {
                                 </AnimatePresence>
                                 </div>
 
-                                {/* Navigation Buttons stay pinned under the scroll pane */}
-                                <div className="nav-buttons d-flex align-items-center gap-2">
-                                    {prevDoc == null ? (
-                                        <Button
-                                            onClick={goToNewSgha}
-                                            icon="pi pi-arrow-left"
-                                            text
-                                            size="small"
-                                            severity="secondary"
-                                            label={`Back to ${detailsLabel}`}
-                                        />
-                                    ) : (
-                                        <Button
-                                            onClick={handlePrev}
-                                            icon="pi pi-arrow-left"
-                                            text
-                                            size="small"
-                                            severity="secondary"
-                                            label={`Back to ${DOC_META[prevDoc].label}`}
-                                        />
-                                    )}
-                                    {showChanges && reviewChanges[String(activeAirportId)] && (
-                                        <span className="text-muted small ms-auto">
-                                            {airportChipLabel(activeAirport)}:{" "}
-                                            {reviewChanges[String(activeAirportId)]?.total ? (
-                                                <>
-                                                    {airportChangeBadge(activeAirportId)}{" "}
-                                                    {isAdminFlow
-                                                        ? "since last sent to the client"
-                                                        : "compared with IndoThai's version"}
-                                                </>
-                                            ) : (
-                                                "no changes yet"
-                                            )}
-                                        </span>
-                                    )}
-                                    {nextDoc != null && (
-                                        <Button
-                                            onClick={handleNext}
-                                            icon="pi pi-arrow-right"
-                                            iconPos="right"
-                                            outlined
-                                            size="small"
-                                            severity="warning"
-                                            className="ms-auto"
-                                            label={`Continue to ${DOC_META[nextDoc].label}`}
-                                        />
-                                    )}
-                                </div>
                             </div>
                         </div>
                     </TabPanel>
@@ -2741,6 +2948,7 @@ const Agreement = () => {
                 header="Finish this section first"
                 style={{ width: "28rem" }}
                 modal
+                className="sgha-agreement-dialog"
                 footer={
                     <Button
                         label="OK"
@@ -2759,7 +2967,7 @@ const Agreement = () => {
                 header={`Annex A Summary — ${airportLabel}`}
                 style={{ width: '80vw', maxWidth: '900px' }}
                 modal
-                className="annex-a-summary-dialog"
+                className="annex-a-summary-dialog sgha-agreement-dialog"
                 footer={
                     <div>
                         <Button 
@@ -2988,8 +3196,8 @@ const Agreement = () => {
                                 </div>
                             )}
                         </>
-                    )}
-                    </>
+                            )}
+                        </>
                     )}
                 </div>
             </Dialog>
@@ -2998,12 +3206,13 @@ const Agreement = () => {
                 header={
                     copyModal
                         ? copyModal.mode === "to"
-                            ? `Copy ${airportLabel} Annex ${copyModal.kind} to other airports`
-                            : `Copy Annex ${copyModal.kind} into ${airportLabel}`
+                            ? `Copy ${airportLabel} ${COPY_PART_LABEL[copyModal.kind] || ""} to other airports`
+                            : `Copy ${COPY_PART_LABEL[copyModal.kind] || ""} into ${airportLabel}`
                         : ""
                 }
                 visible={!!copyModal}
                 style={{ width: "min(520px, 95vw)" }}
+                className="sgha-agreement-dialog"
                 onHide={() => setCopyModal(null)}
                 footer={
                     <div className="d-flex justify-content-end gap-2">
@@ -3017,10 +3226,10 @@ const Agreement = () => {
                             label={
                                 copyModal?.mode === "to"
                                     ? `Copy to ${copyModal.targetIds?.length || 0} airport${copyModal.targetIds?.length === 1 ? "" : "s"}`
-                                    : `Copy Annex ${copyModal?.kind || ""}`
+                                    : `Copy ${COPY_PART_LABEL[copyModal?.kind] || ""}`
                             }
                             severity="warning"
-                            disabled={!copyModal?.sourceId || !copyModal?.targetIds?.length}
+                            disabled={!isCopyModalSourceReady(copyModal) || !copyModal?.targetIds?.length}
                             onClick={applyAgreementCopy}
                         />
                     </div>
@@ -3029,103 +3238,135 @@ const Agreement = () => {
                 {copyModal && (() => {
                     const others = selectedCities.filter((c) => String(c.airport_id) !== String(activeAirportId));
                     const isTo = copyModal.mode === "to";
+                    const kindLabel = COPY_PART_LABEL[copyModal.kind] || "";
+                    const filledOthers = others.filter((c) =>
+                        isCopySourceFilled(c.airport_id, copyModal.kind),
+                    );
+                    const sourceFilled = isCopyModalSourceReady(copyModal);
+                    const ready = sourceFilled;
                     return (
                         <div>
-                            <p className="text-muted small mb-2">
-                                {isTo
-                                    ? `Choose the airports that should start from ${airportLabel}'s Annex ${copyModal.kind} selection.`
-                                    : `Choose a filled SGHA to start from.`}
-                                {" "}You can edit everything afterwards, and you will be asked to review it after copying.
-                            </p>
+                            {ready && (
+                                <p className="text-muted small mb-2">
+                                    {isTo
+                                        ? copyModal.kind === "M"
+                                            ? `Choose the airports that should start from ${airportLabel}'s Main Agreement parties and custom clauses.`
+                                            : `Choose the airports that should start from ${airportLabel}'s Annex ${copyModal.kind} selection.`
+                                        : `Choose a filled SGHA to start from.`}
+                                    {" "}You can edit everything afterwards, and you will be asked to review it after copying.
+                                </p>
+                            )}
                             {isTo ? (
-                                <div>
-                                    <div className="sgha-copy-sec">
-                                        <span>Copy to</span>
-                                        <Button
-                                            type="button"
-                                            size="small"
-                                            text
-                                            label={copyModal.targetIds.length === others.length ? "Clear" : "Select all"}
-                                            onClick={() =>
-                                                setCopyModal((prev) => ({
-                                                    ...prev,
-                                                    targetIds:
-                                                        prev.targetIds.length === others.length
-                                                            ? []
-                                                            : others.map((c) => c.airport_id),
-                                                }))
-                                            }
-                                        />
+                                sourceFilled ? (
+                                    <div>
+                                        <div className="sgha-copy-sec">
+                                            <span>Copy to</span>
+                                            <Button
+                                                type="button"
+                                                size="small"
+                                                text
+                                                label={copyModal.targetIds.length === others.length ? "Clear" : "Select all"}
+                                                onClick={() =>
+                                                    setCopyModal((prev) => ({
+                                                        ...prev,
+                                                        targetIds:
+                                                            prev.targetIds.length === others.length
+                                                                ? []
+                                                                : others.map((c) => c.airport_id),
+                                                    }))
+                                                }
+                                            />
+                                        </div>
+                                        <div className="d-flex flex-column gap-2">
+                                            {others.map((c) => {
+                                                const checked = copyModal.targetIds.includes(c.airport_id);
+                                                return (
+                                                    <label
+                                                        key={c.airport_id}
+                                                        className={`sgha-copy-row ${checked ? "is-on" : ""}`}
+                                                    >
+                                                        <span className="d-flex align-items-center gap-2">
+                                                            <Checkbox
+                                                                checked={checked}
+                                                                onChange={(e) =>
+                                                                    setCopyModal((prev) => ({
+                                                                        ...prev,
+                                                                        targetIds: e.checked
+                                                                            ? [...prev.targetIds, c.airport_id]
+                                                                            : prev.targetIds.filter((id) => id !== c.airport_id),
+                                                                    }))
+                                                                }
+                                                            />
+                                                            <strong>{airportChipLabel(c)}</strong>
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
                                     </div>
-                                    <div className="d-flex flex-column gap-2">
-                                        {others.map((c) => {
-                                            const checked = copyModal.targetIds.includes(c.airport_id);
-                                            return (
-                                                <label
-                                                    key={c.airport_id}
-                                                    className={`sgha-copy-row ${checked ? "is-on" : ""}`}
-                                                >
-                                                    <span className="d-flex align-items-center gap-2">
-                                                        <Checkbox
-                                                            checked={checked}
-                                                            onChange={(e) =>
-                                                                setCopyModal((prev) => ({
-                                                                    ...prev,
-                                                                    targetIds: e.checked
-                                                                        ? [...prev.targetIds, c.airport_id]
-                                                                        : prev.targetIds.filter((id) => id !== c.airport_id),
-                                                                }))
-                                                            }
-                                                        />
-                                                        <strong>{airportChipLabel(c)}</strong>
-                                                    </span>
-                                                </label>
-                                            );
-                                        })}
+                                ) : (
+                                    <div className="sgha-copy-empty">
+                                        Nothing filled in {kindLabel} at{" "}
+                                        <strong>{airportLabel}</strong> yet. Fill it in first,
+                                        then copy it to other airports.
                                     </div>
-                                </div>
+                                )
                             ) : (
                                 <div>
                                     <div className="sgha-copy-sec">
                                         <span>Copy from a filled SGHA</span>
                                     </div>
-                                    <div className="d-flex flex-column gap-2">
-                                        {others.map((c) => {
-                                            const selected = String(copyModal.sourceId) === String(c.airport_id);
-                                            return (
-                                                <label
-                                                    key={c.airport_id}
-                                                    className={`sgha-copy-row ${selected ? "is-on" : ""}`}
-                                                >
-                                                    <span className="d-flex align-items-center gap-2">
-                                                        <input
-                                                            type="radio"
-                                                            name="agreement-copy-source"
-                                                            checked={selected}
-                                                            onChange={() =>
-                                                                setCopyModal((prev) => ({ ...prev, sourceId: c.airport_id }))
-                                                            }
-                                                        />
-                                                        <strong>{airportChipLabel(c)}</strong>
-                                                    </span>
-                                                </label>
-                                            );
-                                        })}
-                                    </div>
+                                    {filledOthers.length === 0 ? (
+                                        <div className="sgha-copy-empty">
+                                            No other airport has a filled {kindLabel} yet. Fill in{" "}
+                                            {kindLabel} at another airport first, then copy it here.
+                                        </div>
+                                    ) : (
+                                        <div className="d-flex flex-column gap-2">
+                                            {filledOthers.map((c) => {
+                                                const selected = String(copyModal.sourceId) === String(c.airport_id);
+                                                return (
+                                                    <label
+                                                        key={c.airport_id}
+                                                        className={`sgha-copy-row ${selected ? "is-on" : ""}`}
+                                                    >
+                                                        <span className="d-flex align-items-center gap-2">
+                                                            <input
+                                                                type="radio"
+                                                                name="agreement-copy-source"
+                                                                checked={selected}
+                                                                onChange={() =>
+                                                                    setCopyModal((prev) => ({ ...prev, sourceId: c.airport_id }))
+                                                                }
+                                                            />
+                                                            <strong>{airportChipLabel(c)}</strong>
+                                                        </span>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
                                 </div>
                             )}
-                            <div className="sgha-copy-warn">
-                                Existing Annex {copyModal.kind} selections on the target airport(s) will be overwritten. You can still edit every item afterwards.
-                            </div>
+                            {ready && (
+                                <div className="sgha-copy-warn">
+                                    {copyModal.kind === "M"
+                                        ? `Existing Main Agreement parties and ${
+                                              isAdminFlow ? "IndoThai" : "pending"
+                                          } custom clauses on the target airport(s) will be overwritten. You can still edit everything afterwards.`
+                                        : `Existing Annex ${copyModal.kind} selections on the target airport(s) will be overwritten. You can still edit every item afterwards.`}
+                                </div>
+                            )}
                         </div>
                     );
                 })()}
             </Dialog>
 
             <Dialog
-                header={`Reset Annex ${resetConfirmKind || ""}`}
+                header={`Reset ${COPY_PART_LABEL[resetConfirmKind] || ""}`}
                 visible={!!resetConfirmKind}
                 style={{ width: "min(420px, 94vw)" }}
+                className="sgha-agreement-dialog"
                 onHide={() => setResetConfirmKind(null)}
                 footer={
                     <div className="d-flex justify-content-end gap-2">
@@ -3136,7 +3377,11 @@ const Agreement = () => {
                             onClick={() => setResetConfirmKind(null)}
                         />
                         <Button
-                            label="Clear selections"
+                            label={
+                                resetConfirmKind === "M"
+                                    ? "Clear Main Agreement"
+                                    : "Clear selections"
+                            }
                             severity="danger"
                             onClick={confirmResetCurrentAnnex}
                         />
@@ -3144,7 +3389,18 @@ const Agreement = () => {
                 }
             >
                 <p className="mb-0">
-                    Clear all Annex {resetConfirmKind} selections for <strong>{airportLabel}</strong>?
+                    {resetConfirmKind === "M" ? (
+                        <>
+                            Clear the Parties edits and{" "}
+                            {isAdminFlow ? "IndoThai" : "pending"} Main Agreement custom clauses
+                            for <strong>{airportLabel}</strong>?
+                        </>
+                    ) : (
+                        <>
+                            Clear all Annex {resetConfirmKind} selections for{" "}
+                            <strong>{airportLabel}</strong>?
+                        </>
+                    )}
                 </p>
             </Dialog>
 
@@ -3152,6 +3408,7 @@ const Agreement = () => {
                 header="Remove airport"
                 visible={!!removeAirportTarget}
                 style={{ width: "min(440px, 94vw)" }}
+                className="sgha-agreement-dialog"
                 onHide={() => setRemoveAirportTarget(null)}
                 footer={
                     <div className="d-flex justify-content-end gap-2">
@@ -3175,7 +3432,7 @@ const Agreement = () => {
                     are not affected.
                 </p>
             </Dialog>
-        </>
+        </div>
     );
 };
 

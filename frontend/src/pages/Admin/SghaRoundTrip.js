@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Table } from "react-bootstrap";
 import { Button } from "primereact/button";
+import { Calendar } from "primereact/calendar";
 import { Dialog } from "primereact/dialog";
 import { Dropdown } from "primereact/dropdown";
 import { InputText } from "primereact/inputtext";
@@ -12,8 +13,12 @@ import api from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
 import { clearClientDraft, formatFormDetailsAircraft } from "../../utils/clientWorkspace";
 import {
+  agreementTermsApi,
   clearWorkflowSession,
+  ENDED_STATUSES,
+  isClientSubmitted,
   loadWorkflowIntoWizard,
+  sghaStage,
   setWorkflowSession,
   workflowApi,
   WORKFLOW_LABELS,
@@ -25,11 +30,68 @@ import { EmployeePageHeader } from "../../components/EmployeePageChrome";
 import { generateSubmissionPDF } from "../../utils/generateSubmissionPDF";
 import SubmissionCommentThread from "../../components/SubmissionCommentThread";
 
-const TABS = ["Draft", "Sent", "Reviewing", "ChangesSubmitted", "Completed", "Returned"];
+const STAGES = [
+  { key: "draft", label: "IndoThai drafts", hint: "Not sent yet. Edit and resend when ready." },
+  { key: "client", label: "With client", hint: "Sent, being reviewed, or returned with your note." },
+  { key: "decide", label: "To decide", hint: "Sent back or submitted by the client. Review and decide." },
+  { key: "active", label: "Active", hint: "Agreed SGHAs in force." },
+  { key: "ended", label: "Ended", hint: "Suspended, cancelled or expired." },
+];
+const STAGE_LABELS = Object.fromEntries(STAGES.map((s) => [s.key, s.label]));
+const stageOf = sghaStage;
+
+function statusTag(row) {
+  const ws = row.workflow_status;
+  if (ws && ws !== "Completed") return { value: WORKFLOW_LABELS[ws], severity: WORKFLOW_SEVERITY[ws] };
+  if (row.status === "Suspended") return { value: "Suspended", severity: "warning" };
+  if (row.status === "Cancelled") return { value: "Cancelled", severity: "danger" };
+  if (row.status === "Expired") return { value: "Expired", severity: "secondary" };
+  if (ws === "Completed" || row.status === "Completed") return { value: "Completed", severity: "success" };
+  if (row.status === "In Progress") return { value: "In progress", severity: "info" };
+  return { value: "Submitted by client", severity: "warning" };
+}
+
+const pad2 = (n) => String(n).padStart(2, "0");
+const toApiDate = (d) => (d ? `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}` : null);
+const parseDay = (value) => {
+  const [y, m, d] = String(value || "").slice(0, 10).split("-").map(Number);
+  return y && m && d ? new Date(y, m - 1, d) : null;
+};
+
+const pricingLabel = (name) => name.replace(/_/g, " ").replace(/\b\w/g, (l) => l.toUpperCase());
+const pricingText = (value) =>
+  value != null && typeof value === "object" ? JSON.stringify(value) : String(value ?? "");
+const isBlankPricing = (value) => ["", "na", "n/a"].includes(pricingText(value).trim().toLowerCase());
+
+/** Effective dates default to the agreement year (1 Aug to 31 Jul), as the old inbox showed them. */
+function initialTerms(row) {
+  const from = parseDay(row.effective_from);
+  const to = parseDay(row.effective_to);
+  const year = Number(row.agreement_year);
+  return {
+    loading: true,
+    loadError: "",
+    from: from || (year ? new Date(year, 7, 1) : null),
+    to: to || (year ? new Date(year + 1, 6, 31) : null),
+    suggested: !from || !to,
+    fields: [],
+    values: {},
+  };
+}
+
+function termsProblems(terms) {
+  if (terms.loading) return ["Agreement terms are still loading."];
+  const out = [];
+  if (!terms.from || !terms.to) out.push("Set the effective from and to dates.");
+  else if (terms.to < terms.from) out.push("The effective end date is before the start date.");
+  const blank = terms.fields.filter((f) => isBlankPricing(terms.values[f]));
+  if (blank.length) out.push(`Fill Company's Pricing: ${blank.map(pricingLabel).join(", ")}.`);
+  return out;
+}
 
 const airportName = (row) => {
   const fd = row.form_details || {};
-  const name = fd.airport_name || fd.airport_city || "Airport";
+  const name = fd.airport_name || fd.airport_city || "Airport not recorded";
   return fd.airport_iata ? `${name} (${fd.airport_iata})` : name;
 };
 
@@ -192,9 +254,26 @@ const CustomClauses = ({ submissionId, onChanged }) => {
     }
   };
 
+  /** Suggest the next clause number under an anchor (e.g. "12" -> "12.1", "1.1" -> "1.1.1"). */
+  const suggestFinalNumber = (anchorKey, excludeClauseId = null) => {
+    const base = String(anchorKey || "").trim();
+    if (!base) return "";
+    const prefix = `${base}.`;
+    let max = 0;
+    clauses.forEach((c) => {
+      if (excludeClauseId != null && c.clause_id === excludeClauseId) return;
+      const num = String(c.final_number || "").trim();
+      if (!num.startsWith(prefix)) return;
+      const tail = num.slice(prefix.length);
+      if (/^\d+$/.test(tail)) max = Math.max(max, parseInt(tail, 10));
+    });
+    return `${base}.${max + 1}`;
+  };
+
   const decide = async (clause, status) => {
     const draft = drafts[clause.clause_id] || {};
-    const finalNumber = String(draft.final_number ?? clause.final_number ?? "").trim();
+    const suggested = suggestFinalNumber(clause.anchor_section_key, clause.clause_id);
+    const finalNumber = String(draft.final_number ?? clause.final_number ?? suggested).trim();
     const reason = String(draft.decline_reason || "").trim();
     if (status === "approved" && !finalNumber) {
       setError(`Enter the final number for ${clause.client_temp_code} before approving it.`);
@@ -220,7 +299,10 @@ const CustomClauses = ({ submissionId, onChanged }) => {
       body: clause.admin_body || clause.body || "",
       part: clause.part || "Main",
       anchor_section_key: clause.anchor_section_key || "",
-      final_number: clause.final_number || drafts[clause.clause_id]?.final_number || "",
+      final_number:
+        clause.final_number ||
+        drafts[clause.clause_id]?.final_number ||
+        suggestFinalNumber(clause.anchor_section_key, clause.clause_id),
     });
     setClauseModalOpen(true);
   };
@@ -453,12 +535,14 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                   />
                 </div>
               )}
-              {clause.status === "pending" && (
+              {clause.status === "pending" && (() => {
+                const suggested = suggestFinalNumber(clause.anchor_section_key, clause.clause_id);
+                return (
                 <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
                   <InputText
                     aria-label={`Final number for ${clause.client_temp_code}`}
-                    placeholder="Final number, e.g. 1.12"
-                    value={draft.final_number ?? clause.final_number ?? ""}
+                    placeholder={suggested ? `Final number, e.g. ${suggested}` : "Final number, e.g. 1.12"}
+                    value={draft.final_number ?? clause.final_number ?? suggested}
                     onChange={(e) => setDraft({ final_number: e.target.value })}
                     style={{ width: 180 }}
                   />
@@ -486,7 +570,8 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                     onClick={() => decide(clause, "declined")}
                   />
                 </div>
-              )}
+                );
+              })()}
             </div>
           );
         })
@@ -639,7 +724,11 @@ const CustomClauses = ({ submissionId, onChanged }) => {
               className="w-100"
               value={clauseForm.final_number}
               onChange={(e) => setClauseForm((prev) => ({ ...prev, final_number: e.target.value }))}
-              placeholder="e.g. 1.12"
+              placeholder={
+                suggestFinalNumber(clauseForm.anchor_section_key, editingClause?.clause_id)
+                  ? `e.g. ${suggestFinalNumber(clauseForm.anchor_section_key, editingClause?.clause_id)}`
+                  : "e.g. 1.12"
+              }
             />
           </div>
           <div className="col-12">
@@ -679,12 +768,13 @@ const CustomClauses = ({ submissionId, onChanged }) => {
   );
 };
 
-const CommentsTab = ({ active, submissionId }) => {
+const CommentsTab = ({ active, submissionId, highlightCommentId }) => {
   const { userId, username } = useAuth();
   return (
     <SubmissionCommentThread
       active={active}
       submissionId={submissionId}
+      highlightCommentId={highlightCommentId}
       senderType="Employee"
       senderId={userId}
       senderName={username || "IndoThai"}
@@ -707,7 +797,7 @@ const SghaRoundTrip = () => {
         : "",
   );
   const [tab, setTab] = useState(
-    location.state?.justSent ? "Sent" : location.state?.draftSaved ? "Draft" : "ChangesSubmitted",
+    location.state?.justSent ? "client" : location.state?.draftSaved ? "draft" : "decide",
   );
   const [expanded, setExpanded] = useState(null);
   const [returnNotes, setReturnNotes] = useState({});
@@ -718,12 +808,15 @@ const SghaRoundTrip = () => {
   const [discardTarget, setDiscardTarget] = useState(null);
   const [fullEditorTarget, setFullEditorTarget] = useState(null);
   const [search, setSearch] = useState("");
+  const [airportFilter, setAirportFilter] = useState(null);
+  const [statusTarget, setStatusTarget] = useState(null);
+  const [nextStatus, setNextStatus] = useState(null);
 
   // silent: refresh counts/rows without swapping the table for "Loading…" (keeps open panels in place).
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const [list, clientList] = await Promise.all([workflowApi.list(), workflowApi.clients()]);
+      const [list, clientList] = await Promise.all([workflowApi.listAll(), workflowApi.clients()]);
       setRows(list);
       setClients(clientList);
       setError("");
@@ -738,33 +831,135 @@ const SghaRoundTrip = () => {
     load();
   }, [load]);
 
+  useEffect(() => {
+    setError("");
+  }, [expanded]);
+
+  // Links from comment notifications (?submission=&comment=) and old inbox bookmarks (?status=).
+  const [deepLink, setDeepLink] = useState(null);
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    const oldStatusStage = {
+      Pending: "decide",
+      "In Progress": "decide",
+      Completed: "active",
+      Suspended: "ended",
+      Cancelled: "ended",
+      Expired: "ended",
+    }[params.get("status")];
+    const submissionId = Number(params.get("submission"));
+    if (!oldStatusStage && !submissionId) return;
+    if (oldStatusStage) setTab(oldStatusStage);
+    if (submissionId) {
+      if (loading) return;
+      const row = rows.find((r) => r.submission_id === submissionId);
+      if (row) {
+        setTab(stageOf(row));
+        setExpanded(submissionId);
+        setDeepLink({ submissionId, commentId: params.get("comment") });
+      } else {
+        setError(`SGHA #${submissionId} could not be found.`);
+      }
+    }
+    navigate(location.pathname, { replace: true });
+  }, [location.search, location.pathname, loading, rows, navigate]);
+
+  const airportOptions = useMemo(
+    () =>
+      [...new Set(rows.map(airportName))]
+        .sort((a, b) => a.localeCompare(b))
+        .map((name) => ({ label: name, value: name })),
+    [rows],
+  );
+
+  const scopedRows = airportFilter ? rows.filter((r) => airportName(r) === airportFilter) : rows;
+
   const counts = useMemo(() => {
-    const out = {};
-    TABS.forEach((s) => {
-      out[s] = rows.filter((r) => r.workflow_status === s).length;
+    const out = Object.fromEntries(STAGES.map((s) => [s.key, 0]));
+    scopedRows.forEach((r) => {
+      out[stageOf(r)] += 1;
     });
     return out;
-  }, [rows]);
+  }, [scopedRows]);
 
-  const visible = rows.filter((r) => r.workflow_status === tab);
+  const visible = scopedRows.filter((r) => stageOf(r) === tab);
   const clientById = useMemo(
     () => new Map(clients.map((c) => [c.client_registration_id, c])),
     [clients],
   );
 
-  const run = async (row, action, message) => {
+  const run = async (row, action, message, { keepOpen = false } = {}) => {
     setBusyId(row.submission_id);
     setError("");
     try {
       await action();
       setNotice(message);
-      setExpanded(null);
-      await load();
+      if (!keepOpen) setExpanded(null);
+      await load({ silent: keepOpen });
     } catch (e) {
       setError(e?.response?.data?.message || "Action failed");
     } finally {
       setBusyId(null);
     }
+  };
+
+  const termDates = (terms) => ({
+    effective_from: toApiDate(terms.from),
+    effective_to: toApiDate(terms.to),
+  });
+
+  const savePricing = async (row, terms) => {
+    if (!terms.fields.length) return;
+    const variables = {};
+    terms.fields.forEach((f) => {
+      variables[f] = terms.values[f] ?? "";
+    });
+    await agreementTermsApi.savePricing(row.submission_id, variables);
+  };
+
+  const acceptWithTerms = (row, terms) =>
+    run(
+      row,
+      async () => {
+        await savePricing(row, terms);
+        if (isClientSubmitted(row)) {
+          await agreementTermsApi.setStatus(row.submission_id, { status: "Completed", ...termDates(terms) });
+        } else {
+          await workflowApi.accept(row.submission_id, termDates(terms));
+        }
+      },
+      "Completed. It is now under Active.",
+    );
+
+  const saveTerms = (row, terms) =>
+    run(
+      row,
+      async () => {
+        await savePricing(row, terms);
+        await agreementTermsApi.setStatus(row.submission_id, { status: row.status || "Pending", ...termDates(terms) });
+      },
+      "Agreement terms saved.",
+      { keepOpen: true },
+    );
+
+  const statusChoices = (row) => {
+    if (!row) return [];
+    if (stageOf(row) === "active") {
+      return [
+        { label: "Suspend", value: "Suspended" },
+        { label: "Cancel", value: "Cancelled" },
+        { label: "Mark expired", value: "Expired" },
+      ];
+    }
+    return [
+      { label: "Reactivate (back to Active)", value: "Completed" },
+      ...ENDED_STATUSES.filter((s) => s !== row.status).map((s) => ({ label: `Mark ${s.toLowerCase()}`, value: s })),
+    ];
+  };
+
+  const openStatusDialog = (row) => {
+    setNextStatus(null);
+    setStatusTarget(row);
   };
 
   const startCreate = () => {
@@ -893,7 +1088,7 @@ const SghaRoundTrip = () => {
         />
       );
     }
-    if (status === "ChangesSubmitted") {
+    if (stageOf(row) === "decide") {
       return (
         <Button
           label="Review"
@@ -914,17 +1109,19 @@ const SghaRoundTrip = () => {
     return (
       <div className="d-inline-flex flex-nowrap justify-content-end align-items-center gap-2 text-nowrap">
         {quickAction(row)}
-        <Button
-          icon="pi pi-window-maximize"
-          size="small"
-          outlined
-          severity="secondary"
-          disabled={busy}
-          tooltip="Open details: clauses, comments, changes, activity"
-          tooltipOptions={{ position: "top" }}
-          aria-label="Open details"
-          onClick={() => setExpanded(row.submission_id)}
-        />
+        {stageOf(row) !== "decide" && (
+          <Button
+            icon="pi pi-window-maximize"
+            size="small"
+            outlined
+            severity="secondary"
+            disabled={busy}
+            tooltip="Open details: clauses, comments, changes, activity"
+            tooltipOptions={{ position: "top" }}
+            aria-label="Open details"
+            onClick={() => setExpanded(row.submission_id)}
+          />
+        )}
         <Button
           icon={viewBusy ? "pi pi-spin pi-spinner" : "pi pi-eye"}
           size="small"
@@ -959,6 +1156,8 @@ const SghaRoundTrip = () => {
           .some((value) => String(value).toLowerCase().includes(q)),
       )
     : visible;
+  const showsTerms = tab === "active" || tab === "ended";
+  const selectedTag = selectedRow ? statusTag(selectedRow) : null;
 
   return (
     <>
@@ -980,19 +1179,19 @@ const SghaRoundTrip = () => {
 
       <div className="page-panel">
         <ul className="nav nav-tabs mb-3">
-          {TABS.map((status) => (
-            <li className="nav-item" key={status}>
+          {STAGES.map((stage) => (
+            <li className="nav-item" key={stage.key}>
               <button
                 type="button"
-                className={`nav-link ${tab === status ? "active" : ""}`}
+                className={`nav-link ${tab === stage.key ? "active" : ""}`}
                 onClick={() => {
-                  setTab(status);
+                  setTab(stage.key);
                   setExpanded(null);
                 }}
               >
-                {WORKFLOW_LABELS[status]}{" "}
-                <span className={`badge ${status === "ChangesSubmitted" && counts[status] ? "text-bg-warning" : "text-bg-light"}`}>
-                  {counts[status]}
+                {stage.label}{" "}
+                <span className={`badge ${stage.key === "decide" && counts[stage.key] ? "text-bg-warning" : "text-bg-light"}`}>
+                  {counts[stage.key]}
                 </span>
               </button>
             </li>
@@ -1000,22 +1199,37 @@ const SghaRoundTrip = () => {
         </ul>
 
         <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-          <InputText
-            type="search"
-            aria-label="Search SGHAs"
-            placeholder="Search client, airport or template"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            style={{ maxWidth: 360, width: "100%" }}
-          />
-          <span className="small text-muted">{TAB_HINTS[tab]}</span>
+          <div className="d-flex flex-wrap gap-2 flex-grow-1">
+            <InputText
+              type="search"
+              aria-label="Search SGHAs"
+              placeholder="Search client, airport or template"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              style={{ maxWidth: 360, width: "100%" }}
+            />
+            <Dropdown
+              value={airportFilter}
+              options={airportOptions}
+              onChange={(e) => setAirportFilter(e.value ?? null)}
+              placeholder="All airports"
+              showClear
+              filter
+              filterPlaceholder="Search airports"
+              aria-label="Filter by airport"
+              className="filter-control"
+              panelClassName="filter-dropdown-panel"
+              style={{ minWidth: 220 }}
+            />
+          </div>
+          <span className="small text-muted">{STAGES.find((s) => s.key === tab)?.hint}</span>
         </div>
 
         {loading ? (
           <p className="text-muted">Loading…</p>
         ) : !filtered.length ? (
           <div className="empty-state">
-            <h6>{q ? `No SGHAs match “${search.trim()}”` : `No SGHAs in ${WORKFLOW_LABELS[tab]}`}</h6>
+            <h6>{q ? `No SGHAs match “${search.trim()}”` : `No SGHAs in ${STAGE_LABELS[tab]}`}</h6>
             <p>
               {q
                 ? "Try a client name, airport code or template name."
@@ -1032,7 +1246,7 @@ const SghaRoundTrip = () => {
                 <th>Status</th>
                 <th>Client changes</th>
                 <th>Custom clauses</th>
-                <th>Review by</th>
+                <th>{showsTerms ? "Effective" : "Review by"}</th>
                 <th>Updated</th>
                 <th className="text-end text-nowrap">Actions</th>
               </tr>
@@ -1040,6 +1254,7 @@ const SghaRoundTrip = () => {
             <tbody>
               {filtered.map((row) => {
                 const totals = changeTotals(row.workflow?.client_changes);
+                const tag = statusTag(row);
                 return (
                   <tr key={row.submission_id} style={{ cursor: "pointer" }} onClick={() => setExpanded(row.submission_id)}>
                     <td>
@@ -1047,12 +1262,13 @@ const SghaRoundTrip = () => {
                       <div className="small text-muted">
                         SGHA #{row.submission_id}
                         {row.form_details?.template_name ? ` · ${row.form_details.template_name}` : ""}
+                        {isClientSubmitted(row) ? " · Submitted by client" : ""}
                       </div>
                     </td>
                     <td>{airportName(row)}</td>
                     <td>{row.agreement_year}</td>
                     <td>
-                      <Tag value={WORKFLOW_LABELS[row.workflow_status]} severity={WORKFLOW_SEVERITY[row.workflow_status]} />
+                      <Tag value={tag.value} severity={tag.severity} />
                     </td>
                     <td>
                       {row.workflow?.client_changes ? (
@@ -1078,10 +1294,20 @@ const SghaRoundTrip = () => {
                         <span className="text-muted">—</span>
                       )}
                     </td>
-                    <td className={isOverdue(row) ? "text-danger fw-semibold" : undefined}>
-                      {formatDate(row.workflow?.review_by)}
-                      {isOverdue(row) && <div className="small">Overdue</div>}
-                    </td>
+                    {showsTerms ? (
+                      <td className="text-nowrap">
+                        {row.effective_from || row.effective_to ? (
+                          `${formatDate(parseDay(row.effective_from))} – ${formatDate(parseDay(row.effective_to))}`
+                        ) : (
+                          <span className="text-muted">Not set</span>
+                        )}
+                      </td>
+                    ) : (
+                      <td className={isOverdue(row) ? "text-danger fw-semibold" : undefined}>
+                        {formatDate(row.workflow?.review_by)}
+                        {isOverdue(row) && <div className="small">Overdue</div>}
+                      </td>
+                    )}
                     <td>{formatDate(row.updated_at)}</td>
                     <td className="text-end text-nowrap" onClick={(e) => e.stopPropagation()}>
                       {rowActions(row)}
@@ -1122,10 +1348,7 @@ const SghaRoundTrip = () => {
                 >
                   {selectedRow.client_name || `Client #${selectedRow.client_registration_id}`}
                 </h5>
-                <Tag
-                  value={WORKFLOW_LABELS[selectedRow.workflow_status]}
-                  severity={WORKFLOW_SEVERITY[selectedRow.workflow_status]}
-                />
+                <Tag value={selectedTag.value} severity={selectedTag.severity} />
               </div>
               <div className="small text-muted">
                 {airportName(selectedRow)} · SGHA #{selectedRow.submission_id} · {selectedRow.agreement_year}
@@ -1139,6 +1362,7 @@ const SghaRoundTrip = () => {
             <SghaDetail
               key={selectedRow.submission_id}
               row={selectedRow}
+              highlightCommentId={deepLink?.submissionId === selectedRow.submission_id ? deepLink.commentId : null}
               error={error}
               busy={busyId === selectedRow.submission_id}
               pdfBusyKey={pdfBusyKey}
@@ -1151,7 +1375,17 @@ const SghaRoundTrip = () => {
               }
               onEdit={() => editDraft(selectedRow)}
               onOpenFullEditor={() => setFullEditorTarget(selectedRow)}
-              onAccept={() => run(selectedRow, () => workflowApi.accept(selectedRow.submission_id), "Completed.")}
+              onAccept={(terms) => acceptWithTerms(selectedRow, terms)}
+              onSaveTerms={(terms) => saveTerms(selectedRow, terms)}
+              onChangeStatus={() => openStatusDialog(selectedRow)}
+              onMarkInProgress={() =>
+                run(
+                  selectedRow,
+                  () => agreementTermsApi.setStatus(selectedRow.submission_id, { status: "In Progress" }),
+                  "Marked in progress.",
+                  { keepOpen: true },
+                )
+              }
               onReturn={() =>
                 run(
                   selectedRow,
@@ -1234,6 +1468,50 @@ const SghaRoundTrip = () => {
       </Dialog>
 
       <Dialog
+        header="Change status"
+        visible={!!statusTarget}
+        style={{ width: "min(440px, 94vw)" }}
+        onHide={() => setStatusTarget(null)}
+        footer={
+          <div className="d-flex justify-content-end gap-2">
+            <Button label="Cancel" outlined severity="secondary" onClick={() => setStatusTarget(null)} />
+            <Button
+              label="Change status"
+              severity={nextStatus === "Completed" ? "success" : "danger"}
+              disabled={!nextStatus}
+              loading={statusTarget ? busyId === statusTarget.submission_id : false}
+              onClick={async () => {
+                const target = statusTarget;
+                const status = nextStatus;
+                setStatusTarget(null);
+                await run(
+                  target,
+                  () => agreementTermsApi.setStatus(target.submission_id, { status }),
+                  status === "Completed" ? "Reactivated. It is back under Active." : `Marked ${status.toLowerCase()}.`,
+                );
+              }}
+            />
+          </div>
+        }
+      >
+        <p>
+          <strong>{statusTarget?.client_name}</strong>
+          {statusTarget ? ` · ${airportName(statusTarget)} · SGHA #${statusTarget.submission_id}` : ""}
+        </p>
+        <Dropdown
+          value={nextStatus}
+          options={statusChoices(statusTarget)}
+          onChange={(e) => setNextStatus(e.value)}
+          placeholder="Choose the new status"
+          className="filter-control w-100"
+          panelClassName="filter-dropdown-panel"
+        />
+        <p className="small text-muted mt-2 mb-0">
+          Suspended, cancelled and expired SGHAs move to Ended. You can reactivate them later.
+        </p>
+      </Dialog>
+
+      <Dialog
         header="Open in full editor"
         visible={!!fullEditorTarget}
         style={{ width: "min(460px, 94vw)" }}
@@ -1265,16 +1543,9 @@ const SghaRoundTrip = () => {
 /* Detail panel                                                         */
 /* ------------------------------------------------------------------ */
 
-const TAB_HINTS = {
-  Draft: "Not sent yet. Edit and resend when ready.",
-  Sent: "Waiting for the client to open them.",
-  Reviewing: "The client is reviewing these.",
-  ChangesSubmitted: "The client sent these back. Review and decide.",
-  Completed: "Agreed and closed.",
-  Returned: "Sent back to the client with your note.",
-};
-
 const EVENT_LABELS = {
+  client_submitted: "Client submitted the SGHA",
+  edited: "Agreement edited",
   drafted: "Draft saved",
   sent: "Sent to the client",
   recalled: "Recalled to IndoThai drafts",
@@ -1343,8 +1614,10 @@ const NextStep = ({
   onRecall,
   onEdit,
   onOpenFullEditor,
+  onChangeStatus,
 }) => {
   const status = row.workflow_status;
+  const stage = stageOf(row);
   const wf = row.workflow || {};
   const totals = changeTotals(wf.client_changes);
   const overdue = isOverdue(row);
@@ -1356,7 +1629,26 @@ const NextStep = ({
   let tone = "info";
   let text = "";
   let action = null;
-  if (status === "Draft") {
+  const effective =
+    row.effective_from && row.effective_to
+      ? ` Effective ${formatDate(parseDay(row.effective_from))} – ${formatDate(parseDay(row.effective_to))}.`
+      : "";
+  const changeStatusButton = (
+    <Button label="Change status" icon="pi pi-sync" size="small" outlined severity="secondary" loading={busy} onClick={onChangeStatus} />
+  );
+  if (stage === "ended") {
+    tone = "secondary";
+    text = `${row.status}.${effective} Reactivate it if it should be in force again.`;
+    action = changeStatusButton;
+  } else if (stage === "active" && isClientSubmitted(row)) {
+    tone = "success";
+    text = `Completed. This SGHA is agreed.${effective}`;
+    action = changeStatusButton;
+  } else if (stage === "decide" && isClientSubmitted(row)) {
+    tone = "warning";
+    const on = row.submission_timestamp ? ` on ${formatDate(row.submission_timestamp)}` : "";
+    text = `The client submitted this SGHA directly${on}. Check it, fill the agreement terms, decide any custom clauses, then complete it below.`;
+  } else if (status === "Draft") {
     tone = "secondary";
     text = "Not sent yet. Open it to finish and send it to the client.";
     action = (
@@ -1388,7 +1680,8 @@ const NextStep = ({
   } else if (status === "Completed") {
     tone = "success";
     const done = lastEvent(row, "completed");
-    text = `Completed${done ? ` on ${formatDate(done.at)}` : ""}. This SGHA is agreed.`;
+    text = `Completed${done ? ` on ${formatDate(done.at)}` : ""}. This SGHA is agreed.${effective}`;
+    action = changeStatusButton;
   }
 
   return (
@@ -1396,7 +1689,7 @@ const NextStep = ({
       <span>{text}</span>
       <div className="d-flex flex-wrap gap-2">
         {action}
-        {status !== "Draft" && status !== "Completed" && (
+        {status && status !== "Draft" && status !== "Completed" && (
           <Button
             label="Open in full editor"
             icon="pi pi-pencil"
@@ -1432,7 +1725,83 @@ const NextStep = ({
   );
 };
 
-const Overview = ({ row }) => {
+const AgreementTerms = ({ terms, onChange, onSave, busy, problems }) => (
+  <Section
+    title="Agreement terms"
+    aside={
+      <Button
+        label="Save terms"
+        icon="pi pi-save"
+        size="small"
+        outlined
+        severity="secondary"
+        loading={busy}
+        disabled={terms.loading || problems.length > 0}
+        tooltip={problems.length ? problems.join(" ") : undefined}
+        tooltipOptions={{ showOnDisabled: true, position: "left" }}
+        onClick={onSave}
+      />
+    }
+  >
+    <div className="row">
+      <div className="col-sm-6 mb-3">
+        <label className="small text-muted mb-1 d-block" htmlFor="terms-from">Effective from</label>
+        <Calendar
+          inputId="terms-from"
+          value={terms.from}
+          onChange={(e) => onChange({ from: e.value || null, suggested: false })}
+          dateFormat="dd/mm/yy"
+          showIcon
+          className="w-100"
+        />
+      </div>
+      <div className="col-sm-6 mb-3">
+        <label className="small text-muted mb-1 d-block" htmlFor="terms-to">Effective to</label>
+        <Calendar
+          inputId="terms-to"
+          value={terms.to}
+          onChange={(e) => onChange({ to: e.value || null, suggested: false })}
+          dateFormat="dd/mm/yy"
+          showIcon
+          className="w-100"
+        />
+      </div>
+    </div>
+    {terms.suggested && (
+      <p className="small text-muted mt-n2">Dates suggested from the agreement year. Change them if needed.</p>
+    )}
+    <div className="small fw-semibold mb-2">Company&apos;s Pricing</div>
+    {terms.loading ? (
+      <p className="small text-muted mb-0">
+        <i className="pi pi-spin pi-spinner me-2" />
+        Loading pricing fields…
+      </p>
+    ) : terms.loadError ? (
+      <div className="alert alert-danger py-2 small mb-0">{terms.loadError}</div>
+    ) : !terms.fields.length ? (
+      <p className="small text-muted mb-0">This template has no Company&apos;s Pricing fields.</p>
+    ) : (
+      <div className="row">
+        {terms.fields.map((field) => (
+          <div key={field} className="col-sm-6 mb-3">
+            <label className="small text-muted mb-1 d-block" htmlFor={`pricing-${field}`}>
+              {pricingLabel(field)}
+            </label>
+            <InputText
+              id={`pricing-${field}`}
+              value={pricingText(terms.values[field])}
+              onChange={(e) => onChange({ values: { ...terms.values, [field]: e.target.value } })}
+              invalid={isBlankPricing(terms.values[field])}
+              className="w-100"
+            />
+          </div>
+        ))}
+      </div>
+    )}
+  </Section>
+);
+
+const Overview = ({ row, termsSlot = null }) => {
   const fd = row.form_details || {};
   const wf = row.workflow || {};
   const parties = fd.parties_override || {};
@@ -1457,6 +1826,7 @@ const Overview = ({ row }) => {
 
   return (
     <>
+      {termsSlot}
       <Section title="Parties">
         <div className="row">
           <Fact label="Carrier">
@@ -1532,17 +1902,23 @@ const Overview = ({ row }) => {
 
       <Section title="Dates">
         <div className="row">
-          <Fact label="Sent">
-            {wf.sent_at
-              ? `${formatDateTime(wf.sent_at)}${wf.sent_by?.name ? ` by ${wf.sent_by.name}` : ""}`
-              : "Not sent yet"}
-          </Fact>
-          <Fact label="Review by">
-            <span className={isOverdue(row) ? "text-danger fw-semibold" : undefined}>
-              {wf.review_by ? formatDate(wf.review_by) : "No date set"}
-              {isOverdue(row) ? " · overdue" : ""}
-            </span>
-          </Fact>
+          {isClientSubmitted(row) ? (
+            <Fact label="Submitted by client">{formatDateTime(row.submission_timestamp || row.created_at)}</Fact>
+          ) : (
+            <>
+              <Fact label="Sent">
+                {wf.sent_at
+                  ? `${formatDateTime(wf.sent_at)}${wf.sent_by?.name ? ` by ${wf.sent_by.name}` : ""}`
+                  : "Not sent yet"}
+              </Fact>
+              <Fact label="Review by">
+                <span className={isOverdue(row) ? "text-danger fw-semibold" : undefined}>
+                  {wf.review_by ? formatDate(wf.review_by) : "No date set"}
+                  {isOverdue(row) ? " · overdue" : ""}
+                </span>
+              </Fact>
+            </>
+          )}
           <Fact label="Client responded">{submitted ? formatDateTime(submitted.at) : null}</Fact>
           <Fact label="Completed">{completed ? formatDateTime(completed.at) : null}</Fact>
         </div>
@@ -1559,6 +1935,14 @@ const Overview = ({ row }) => {
 const ChangesTab = ({ row }) => {
   const changes = row.workflow?.client_changes;
   const totals = changeTotals(changes);
+  if (isClientSubmitted(row)) {
+    return (
+      <div className="empty-state">
+        <h6>Submitted directly by the client</h6>
+        <p>IndoThai did not send a version first, so there is nothing to compare against.</p>
+      </div>
+    );
+  }
   if (!changes) {
     return (
       <div className="empty-state">
@@ -1630,10 +2014,56 @@ const ChangesTab = ({ row }) => {
   );
 };
 
+const editSummary = (summary, note) => {
+  const parts = [];
+  if (summary && typeof summary === "object") {
+    const n = (key) => (Array.isArray(summary[key]) ? summary[key].length : 0);
+    if (n("added")) parts.push(`${n("added")} added`);
+    if (n("removed")) parts.push(`${n("removed")} removed`);
+    if (n("modified")) parts.push(`${n("modified")} modified`);
+  }
+  return [parts.join(", "), note].filter(Boolean).join(" · ") || null;
+};
+
 const ActivityTab = ({ row }) => {
-  const history = Array.isArray(row.workflow?.history) ? [...row.workflow.history].reverse() : [];
+  const [edits, setEdits] = useState([]);
+  const [editsError, setEditsError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    agreementTermsApi
+      .editHistory(row.submission_id)
+      .then((list) => {
+        if (!cancelled) setEdits(list);
+      })
+      .catch(() => {
+        if (!cancelled) setEditsError("Could not load the edit history.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [row.submission_id]);
+
+  const history = [
+    ...(Array.isArray(row.workflow?.history) ? row.workflow.history : []),
+    ...edits.map((e) => ({
+      event: "edited",
+      at: e.created_at,
+      by: e.editor_type === "Client" ? "client" : "indothai",
+      by_name: e.editor_name ? `${e.editor_name} (version ${e.version})` : `Version ${e.version}`,
+      note: editSummary(e.changes_summary, e.edit_note),
+    })),
+    ...(isClientSubmitted(row)
+      ? [{ event: "client_submitted", at: row.submission_timestamp || row.created_at, by: "client" }]
+      : []),
+  ].sort((a, b) => new Date(b.at) - new Date(a.at));
+
   if (!history.length) {
-    return <p className="text-muted mb-0">No activity recorded yet.</p>;
+    return editsError ? (
+      <div className="alert alert-danger py-2 mb-0">{editsError}</div>
+    ) : (
+      <p className="text-muted mb-0">No activity recorded yet.</p>
+    );
   }
   return (
     <ul className="list-unstyled mb-0">
@@ -1650,10 +2080,11 @@ const ActivityTab = ({ row }) => {
               {formatDateTime(h.at)}
               {h.by_name ? ` · ${h.by_name}` : h.by === "client" ? " · Client" : " · IndoThai"}
             </div>
-            {h.note && <div className="small mt-1">“{h.note}”</div>}
+            {h.note && <div className="small mt-1">{h.event === "edited" ? h.note : `“${h.note}”`}</div>}
           </div>
         </li>
       ))}
+      {editsError && <li className="small text-danger">{editsError}</li>}
     </ul>
   );
 };
@@ -1672,17 +2103,54 @@ const SghaDetail = ({
   onOpenFullEditor,
   onAccept,
   onReturn,
+  onSaveTerms,
+  onChangeStatus,
+  onMarkInProgress,
   onClausesChanged,
+  highlightCommentId = null,
 }) => {
-  const isReview = row.workflow_status === "ChangesSubmitted";
+  const stage = stageOf(row);
+  const isReview = stage === "decide";
+  const clientSubmitted = isClientSubmitted(row);
   const totals = changeTotals(row.workflow?.client_changes);
   const changeCount = totals.added + totals.removed;
-  // Open on what needs work: changes/clauses when the client has sent it back.
-  const [activeTab, setActiveTab] = useState(
-    isReview ? (row.pending_custom_clauses ? 2 : changeCount ? 1 : 0) : 0,
-  );
+  const [activeTab, setActiveTab] = useState(highlightCommentId ? 3 : 0);
 
   const pending = row.pending_custom_clauses || 0;
+
+  const hasTerms = ["decide", "active", "ended"].includes(stage);
+  const [terms, setTerms] = useState(() => initialTerms(row));
+  const patchTerms = (patch) => setTerms((prev) => ({ ...prev, ...patch }));
+  const problems = hasTerms ? termsProblems(terms) : [];
+
+  useEffect(() => {
+    if (!hasTerms) return undefined;
+    let cancelled = false;
+    agreementTermsApi
+      .pricing(row.submission_id)
+      .then(({ values, fields }) => {
+        if (!cancelled) setTerms((prev) => ({ ...prev, loading: false, values, fields }));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTerms((prev) => ({ ...prev, loading: false, loadError: "Could not load Company's Pricing. Reopen the SGHA to try again." }));
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [row.submission_id, hasTerms]);
+
+  const termsSlot = hasTerms ? (
+    <AgreementTerms
+      terms={terms}
+      onChange={patchTerms}
+      onSave={() => onSaveTerms(terms)}
+      busy={busy}
+      problems={problems}
+    />
+  ) : null;
+  const blockers = [...problems, ...(pending > 0 ? [`Decide the ${pending} custom clause(s).`] : [])];
 
   return (
     <div className="pb-3">
@@ -1696,11 +2164,12 @@ const SghaDetail = ({
         onRecall={onRecall}
         onEdit={onEdit}
         onOpenFullEditor={onOpenFullEditor}
+        onChangeStatus={onChangeStatus}
       />
 
       <TabView activeIndex={activeTab} onTabChange={(e) => setActiveTab(e.index)}>
         <TabPanel header="Overview">
-          <Overview row={row} />
+          <Overview row={row} termsSlot={termsSlot} />
         </TabPanel>
         <TabPanel header={`Changes${changeCount ? ` (${changeCount})` : ""}`}>
           <ChangesTab row={row} />
@@ -1709,7 +2178,7 @@ const SghaDetail = ({
           <CustomClauses submissionId={row.submission_id} onChanged={onClausesChanged} />
         </TabPanel>
         <TabPanel header="Comments">
-          <CommentsTab active={activeTab === 3} submissionId={row.submission_id} />
+          <CommentsTab active={activeTab === 3} submissionId={row.submission_id} highlightCommentId={highlightCommentId} />
         </TabPanel>
         <TabPanel header="Activity">
           <ActivityTab row={row} />
@@ -1719,42 +2188,81 @@ const SghaDetail = ({
       {isReview && (
         <div className="border-top pt-3 mt-2">
           <h6 className="mb-2">Your decision</h6>
-          {pending > 0 && (
+          {blockers.length > 0 && (
             <div className="alert alert-warning py-2 small">
-              Decide the {pending} custom clause(s) before completing.{" "}
-              <button type="button" className="btn btn-link btn-sm p-0 align-baseline" onClick={() => setActiveTab(2)}>
-                Go to clauses
-              </button>
+              <div className="fw-semibold mb-1">Before completing:</div>
+              <ul className="mb-1 ps-3">
+                {blockers.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+              </ul>
+              <div className="d-flex gap-3">
+                {problems.length > 0 && (
+                  <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setActiveTab(0)}>
+                    Go to agreement terms
+                  </button>
+                )}
+                {pending > 0 && (
+                  <button type="button" className="btn btn-link btn-sm p-0" onClick={() => setActiveTab(2)}>
+                    Go to clauses
+                  </button>
+                )}
+              </div>
             </div>
           )}
-          <label className="form-label small fw-semibold" htmlFor={`return-note-${row.submission_id}`}>
-            Note for the client <span className="text-muted fw-normal">(needed only to return it)</span>
-          </label>
-          <textarea
-            id={`return-note-${row.submission_id}`}
-            className="form-control mb-2"
-            rows={2}
-            value={returnNote}
-            onChange={(e) => onReturnNote(e.target.value)}
-          />
+          {!clientSubmitted && (
+            <>
+              <label className="form-label small fw-semibold" htmlFor={`return-note-${row.submission_id}`}>
+                Note for the client <span className="text-muted fw-normal">(needed only to return it)</span>
+              </label>
+              <textarea
+                id={`return-note-${row.submission_id}`}
+                className="form-control mb-2"
+                rows={2}
+                value={returnNote}
+                onChange={(e) => onReturnNote(e.target.value)}
+              />
+            </>
+          )}
           <div className="d-flex flex-wrap gap-2 justify-content-end">
+            {clientSubmitted ? (
+              row.status !== "In Progress" && (
+                <Button
+                  label="Mark in progress"
+                  icon="pi pi-clock"
+                  severity="secondary"
+                  outlined
+                  disabled={busy}
+                  onClick={onMarkInProgress}
+                />
+              )
+            ) : (
+              <Button
+                label="Return to client"
+                icon="pi pi-undo"
+                severity="danger"
+                outlined
+                disabled={busy || !returnNote.trim()}
+                tooltip={!returnNote.trim() ? "Add a note so the client knows what to change" : undefined}
+                tooltipOptions={{ showOnDisabled: true, position: "top" }}
+                onClick={onReturn}
+              />
+            )}
             <Button
-              label="Return to client"
-              icon="pi pi-undo"
-              severity="danger"
-              outlined
-              disabled={busy || !returnNote.trim()}
-              tooltip={!returnNote.trim() ? "Add a note so the client knows what to change" : undefined}
-              tooltipOptions={{ showOnDisabled: true, position: "top" }}
-              onClick={onReturn}
-            />
-            <Button
-              label="Accept and complete"
-              icon="pi pi-check"
-              severity="success"
+              label={blockers.length ? "Complete the checklist first" : "Accept and complete"}
+              icon={blockers.length ? "pi pi-lock" : "pi pi-check"}
+              severity={blockers.length ? "secondary" : "success"}
+              outlined={blockers.length > 0}
               loading={busy}
-              disabled={busy || pending > 0}
-              onClick={onAccept}
+              disabled={busy}
+              onClick={() => {
+                if (!blockers.length) {
+                  onAccept(terms);
+                  return;
+                }
+                setActiveTab(problems.length ? 0 : 2);
+                document.querySelector(".Sghasisbar .p-sidebar-content")?.scrollTo({ top: 0, behavior: "smooth" });
+              }}
             />
           </div>
         </div>

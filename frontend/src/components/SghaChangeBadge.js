@@ -165,7 +165,13 @@ export function SghaChangeLegend({
   return (
     <div className="d-flex flex-wrap align-items-center gap-3 small mb-2 px-1">
       <span className="d-inline-flex align-items-center gap-1">
-        <i className="pi pi-check-square text-primary" /> {baseLabel}
+        <span
+          className="d-inline-flex align-items-center justify-content-center"
+          style={{ width: 14, height: 14, borderRadius: 4, background: "#924a97", color: "#fff" }}
+        >
+          <i className="pi pi-check" style={{ fontSize: 9 }} />
+        </span>
+        {baseLabel}
       </span>
       <span className="d-inline-flex align-items-center gap-1">
         {swatch(ADD, true)} {addedLabel}

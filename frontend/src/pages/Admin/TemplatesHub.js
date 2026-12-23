@@ -120,7 +120,7 @@ const TemplatesHub = () => {
         links={[
           { label: "Section library", to: EMPLOYEE_ROUTES.sections },
           { label: "Main Agreement letters", to: EMPLOYEE_ROUTES.mainAgreement },
-          { label: "Submission inbox", to: EMPLOYEE_ROUTES.inbox },
+          { label: "SGHA Applications", to: EMPLOYEE_ROUTES.inbox },
         ]}
       />
 

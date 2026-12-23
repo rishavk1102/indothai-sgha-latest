@@ -1,6 +1,6 @@
 export const EMPLOYEE_ROUTES = {
   hub: "/dashboard/Dashcommon",
-  inbox: "/dashboard/agreed_services_charges",
+  inbox: "/dashboard/sgha_round_trip",
   templates: "/dashboard/templates",
   builder: "/dashboard/createSGHATemplate",
   pdfImport: "/dashboard/pdfUploads",
@@ -131,21 +131,11 @@ const CATALOG = [
   {
     key: "inbox",
     path: EMPLOYEE_ROUTES.inbox,
-    name: "Submission inbox",
+    name: "SGHA Applications",
     icon_url: "FiInbox",
     group: "agreements",
     always: true,
-    match: ["agreed_services", "agreed services", "submission"],
-  },
-  {
-    key: "sghaRoundTrip",
-    path: "/dashboard/sgha_round_trip",
-    name: "SGHA Applications",
-    icon_url: "FiSend",
-    group: "agreements",
-    always: true,
-    match: ["sgha_round_trip"],
-    pathExact: ["/dashboard/sgha_round_trip"],
+    match: ["sgha_round_trip", "agreed_services", "agreed services", "submission"],
   },
   {
     key: "templates",

@@ -1206,6 +1206,8 @@ table td p{
   max-height: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  scroll-padding: 16px 0;
+  overscroll-behavior: contain;
   border: 1px solid #e9ecef;
   border-radius: 8px;
   background: #fff;
@@ -1322,9 +1324,10 @@ table td p{
 }
 .agreement-section-pager .asp-footer {
   flex-shrink: 0;
-  padding-top: 8px;
-  border-top: 1px solid #eee;
+  padding: 12px 6px 16px;
+  border-top: 1px solid #e9ecef;
   background: #fff;
+  box-shadow: 0 -4px 12px rgba(15, 23, 42, 0.04);
 }
 @media (max-width: 900px) {
   .agreement-section-pager.layout-sidebar {
@@ -1342,9 +1345,10 @@ table td p{
     flex-direction: column;
     justify-content: flex-start;
     gap: 12px;
-    /* Keep chrome (Save and exit / airport chips) visible; only the reader scrolls */
-    height: calc(100vh - 240px);
-    max-height: calc(100vh - 240px);
+    /* Keep chrome (Save and exit / airport chips) visible; only the reader scrolls.
+       Agreement.js refines this for the actual chrome height on screen. */
+    height: calc(100vh - 300px);
+    max-height: calc(100vh - 300px);
     min-height: 360px;
     overflow: hidden;
 }

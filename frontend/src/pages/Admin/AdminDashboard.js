@@ -5,6 +5,7 @@ import { Tag } from "primereact/tag";
 import { useNavigate } from "react-router-dom";
 import api from "../../api/axios";
 import { useAuth } from "../../context/AuthContext";
+import { isClientSubmitted, sghaStage, workflowApi } from "../../utils/sghaWorkflow";
 import {
   EMPLOYEE_ROUTES,
 } from "../../components/EmployeePageChrome";
@@ -55,23 +56,18 @@ const AdminDashboard = () => {
       setLoadingWork(true);
       try {
         const [submissionsRes, unverifiedRes] = await Promise.allSettled([
-          api.get("/api/client/annex-a-submissions-list", {
-            params: { status: "Pending", sortBy: "DESC", limit: 5 },
-          }),
+          workflowApi.listAll(),
           api.get("/promotion/unverified_count/Verification"),
         ]);
 
         if (cancelled) return;
 
         if (submissionsRes.status === "fulfilled") {
-          const data = submissionsRes.value.data;
-          const rows = Array.isArray(data?.data) ? data.data : [];
-          setPendingSubmissions(rows);
-          const count =
-            data?.counts?.Pending != null
-              ? Number(data.counts.Pending)
-              : rows.length;
-          setPendingCount(count);
+          const toDecide = submissionsRes.value
+            .filter((row) => sghaStage(row) === "decide")
+            .sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+          setPendingSubmissions(toDecide.slice(0, 5));
+          setPendingCount(toDecide.length);
         } else {
           setPendingSubmissions([]);
           setPendingCount(null);
@@ -117,23 +113,21 @@ const AdminDashboard = () => {
               <span className="client-hub-icon">
                 <i className="pi pi-inbox" />
               </span>
-              <h5>Pending submissions</h5>
+              <h5>SGHAs to decide</h5>
               <p>
                 {pendingCount == null
-                  ? "Open the inbox to review client agreements, comments, and PDFs."
+                  ? "Open SGHA Applications to review client agreements, comments, and PDFs."
                   : pendingCount === 0
-                    ? "No submissions are waiting. The inbox is still the place to review, comment, or export a PDF."
-                    : `${pendingCount} submission${pendingCount === 1 ? "" : "s"} waiting for review.`}
+                    ? "Nothing is waiting for a decision. SGHA Applications is still the place to review, comment, or export a PDF."
+                    : `${pendingCount} SGHA${pendingCount === 1 ? "" : "s"} waiting for your decision.`}
               </p>
               <Button
-                label="Open submission inbox"
+                label="Open SGHA Applications"
                 icon="pi pi-arrow-right"
                 iconPos="right"
                 className="py-2"
                 severity="warning"
-                onClick={() =>
-                  navigate(`${EMPLOYEE_ROUTES.inbox}?status=Pending`)
-                }
+                onClick={() => navigate(EMPLOYEE_ROUTES.inbox)}
               />
             </Card.Body>
           </Card>
@@ -193,7 +187,7 @@ const AdminDashboard = () => {
 
       <Card className="border-0 shadow-sm">
         <Card.Header className="bg-transparent border-0 pt-3 d-flex justify-content-between align-items-center">
-          <h6 className="mb-0">Inbox preview</h6>
+          <h6 className="mb-0">To decide</h6>
           <Button
             label="View all"
             className="p-0"
@@ -206,16 +200,15 @@ const AdminDashboard = () => {
           {loadingWork ? (
             <p className="text-muted p-3 mb-0">Loading pending work…</p>
           ) : pendingSubmissions.length === 0 ? (
-            <p className="text-muted p-3 mb-0">No pending submissions to preview.</p>
+            <p className="text-muted p-3 mb-0">Nothing waiting for a decision.</p>
           ) : (
             <Table responsive hover className="mb-0 submission-inbox-table submission-inbox-table--compact">
               <thead>
                 <tr className="table-primary">
                   <th className="col-client">Client</th>
-                  <th className="col-contact">Contact</th>
-                  <th className="col-service">Service</th>
-                  <th className="col-submitted">Submitted</th>
-                  <th style={{ width: "110px" }}>Status</th>
+                  <th className="col-contact">Airport</th>
+                  <th className="col-submitted">Updated</th>
+                  <th style={{ width: "170px" }}>Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -224,17 +217,22 @@ const AdminDashboard = () => {
                     key={row.submission_id}
                     style={{ cursor: "pointer" }}
                     onClick={() =>
-                      navigate(`${EMPLOYEE_ROUTES.inbox}?status=Pending`)
+                      navigate(`${EMPLOYEE_ROUTES.inbox}?submission=${row.submission_id}`)
                     }
                   >
                     <td className="col-client" data-label="Client">
                       <span className="client-cell__name">{row.client_name || "—"}</span>
+                      <div className="small text-muted">SGHA #{row.submission_id}</div>
                     </td>
-                    <td className="col-contact" data-label="Contact">{row.contact_name || "—"}</td>
-                    <td className="col-service" data-label="Service">{row.service_type || "—"}</td>
-                    <td className="col-submitted" data-label="Submitted">{formatWhen(row.submission_timestamp)}</td>
+                    <td className="col-contact" data-label="Airport">
+                      {row.form_details?.airport_iata || row.form_details?.airport_city || "—"}
+                    </td>
+                    <td className="col-submitted" data-label="Updated">{formatWhen(row.updated_at)}</td>
                     <td data-label="Status">
-                      <Tag value={row.status || "Pending"} severity="warning" />
+                      <Tag
+                        value={isClientSubmitted(row) ? "Submitted by client" : "Changes submitted"}
+                        severity="warning"
+                      />
                     </td>
                   </tr>
                 ))}

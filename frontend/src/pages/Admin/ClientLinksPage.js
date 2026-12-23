@@ -152,7 +152,7 @@ const ClientLinksPage = () => {
                 <EmployeeRelatedLinks
                     links={[
                         { label: "Clients", to: EMPLOYEE_ROUTES.clients },
-                        { label: "Submission inbox", to: EMPLOYEE_ROUTES.inbox },
+                        { label: "SGHA Applications", to: EMPLOYEE_ROUTES.inbox },
                     ]}
                 />
                 <Row className="mx-0 g-3 mb-3">

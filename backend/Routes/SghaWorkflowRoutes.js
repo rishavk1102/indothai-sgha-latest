@@ -74,14 +74,19 @@ function withEvent(workflow, entry, patch = {}) {
   };
 }
 
-async function loadSubmission(req, res) {
+/**
+ * allowClientSubmitted: staff may also open SGHAs the client submitted directly
+ * (no workflow_status) so they can be reviewed from the same page.
+ */
+async function loadSubmission(req, res, { allowClientSubmitted = false } = {}) {
   const id = parseInt(req.params.id, 10);
   if (!Number.isFinite(id) || id <= 0) {
     res.status(400).json({ message: "Invalid submission id" });
     return null;
   }
   const row = await ClientAnnexASubmission.findByPk(id);
-  if (!row || !row.workflow_status) {
+  const reachable = row && (row.workflow_status || (allowClientSubmitted && !req.actor.isClient));
+  if (!reachable) {
     res.status(404).json({ message: "SGHA not found" });
     return null;
   }
@@ -150,13 +155,18 @@ router.get("/clients", employeeOnly, async (req, res) => {
   }
 });
 
-/** Inbox rows. Staff see every client; a client sees only their own. */
+/**
+ * Inbox rows. Staff see every client; a client sees only their own.
+ * Staff can pass ?scope=all to also get SGHAs the client submitted directly.
+ */
 router.get("/list", async (req, res) => {
   try {
     const where = { workflow_status: { [Op.in]: STATUSES } };
     if (req.actor.isClient) {
       where.client_registration_id = req.actor.id;
       where.workflow_status = { [Op.in]: STATUSES.filter((s) => s !== "Draft") };
+    } else if (req.query.scope === "all") {
+      where.workflow_status = { [Op.or]: [{ [Op.in]: STATUSES }, { [Op.is]: null }] };
     }
     const rows = await ClientAnnexASubmission.findAll({
       where,
@@ -168,6 +178,9 @@ router.get("/list", async (req, res) => {
         "workflow_status",
         "workflow",
         "form_details",
+        "effective_from",
+        "effective_to",
+        "submission_timestamp",
         "created_at",
         "updated_at",
       ],
@@ -222,7 +235,7 @@ router.get("/list", async (req, res) => {
 /** One SGHA with the admin's baseline and saved aircraft. */
 router.get("/:id", async (req, res) => {
   try {
-    const row = await loadSubmission(req, res);
+    const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;
     const vars = await SubmissionVariables.findAll({
       where: { submission_id: row.submission_id },
@@ -592,7 +605,17 @@ router.post("/:id/accept", employeeOnly, async (req, res) => {
         pending_custom_clauses: pendingClauses,
       });
     }
+    const dates = {};
+    for (const key of ["effective_from", "effective_to"]) {
+      if (!req.body?.[key]) continue;
+      const value = new Date(req.body[key]);
+      if (Number.isNaN(value.getTime())) {
+        return res.status(400).json({ message: `Invalid ${key} date` });
+      }
+      dates[key] = value;
+    }
     await row.update({
+      ...dates,
       status: "Completed",
       client_status: "Approved",
       workflow_status: "Completed",
@@ -626,7 +649,7 @@ router.post("/:id/return", employeeOnly, async (req, res) => {
 /** Add an IndoThai-authored custom clause after the SGHA exists. */
 router.post("/:id/custom-clauses", employeeOnly, async (req, res) => {
   try {
-    const row = await loadSubmission(req, res);
+    const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;
 
     const part = normalizeClausePart(req.body?.part);
@@ -686,7 +709,7 @@ router.post("/:id/custom-clauses", employeeOnly, async (req, res) => {
  */
 router.patch("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => {
   try {
-    const row = await loadSubmission(req, res);
+    const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;
     const clauseId = parseInt(req.params.clauseId, 10);
     if (!Number.isFinite(clauseId) || clauseId <= 0) {
@@ -834,7 +857,7 @@ router.patch("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => 
 /** Soft-delete a custom clause added by mistake. */
 router.delete("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => {
   try {
-    const row = await loadSubmission(req, res);
+    const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;
     const clauseId = parseInt(req.params.clauseId, 10);
     if (!Number.isFinite(clauseId) || clauseId <= 0) {

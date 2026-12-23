@@ -109,6 +109,9 @@ const Sgha_annexA = ({
   reviewAudience = "client",
   lockServiceTypes = false,
   hideIntro = false,
+  nextDocLabel = null,
+  onNextDoc = null,
+  footerNote = null,
 }) => {
   const { showDialog, messageDialog } = useAppMessageDialog();
   const [visibleRight, setVisibleRight] = useState(false);
@@ -144,7 +147,11 @@ const Sgha_annexA = ({
   (() => {
     try {
       const savedVersion = localStorage.getItem("sgha_annex_a_version");
-      if (!savedVersion || parseInt(savedVersion) < ANNEX_A_STATE_VERSION) {
+      // No version yet means a fresh browser, not old data: the states there were
+      // just written by the current code (e.g. a loaded SGHA) and must be kept.
+      if (!savedVersion) {
+        localStorage.setItem("sgha_annex_a_version", String(ANNEX_A_STATE_VERSION));
+      } else if (parseInt(savedVersion) < ANNEX_A_STATE_VERSION) {
         console.log(
           "[Annex A] Clearing old localStorage data (version upgrade from",
           savedVersion,
@@ -1976,6 +1983,19 @@ const Sgha_annexA = ({
   });
   const currentAnnexAPage =
     annexAPages[annexAPager.pageIndex] || annexAPager.currentPage || null;
+  const hasNextDoc = Boolean(nextDocLabel && typeof onNextDoc === "function");
+  const onLastAnnexAPage =
+    annexAPages.length > 0 &&
+    annexAPager.pageIndex >= annexAPages.length - 1;
+  const annexANextLabel =
+    hasNextDoc && onLastAnnexAPage ? `Continue to ${nextDocLabel}` : undefined;
+  const annexANextShortcutLabel =
+    hasNextDoc &&
+    !onLastAnnexAPage &&
+    annexAPages.length > 0 &&
+    annexAPager.hasVisitedAll
+      ? `Go to ${nextDocLabel}`
+      : null;
   const serviceTypesIntro = {
     label: "Service types",
     content: (
@@ -2194,6 +2214,10 @@ const Sgha_annexA = ({
             docLabel="Annex A"
             layout="sidebar"
             intro={null}
+            nextLabel={annexANextLabel}
+            nextShortcutLabel={annexANextShortcutLabel}
+            onNextShortcut={hasNextDoc ? onNextDoc : null}
+            footerNote={footerNote}
             onSelect={(index) => {
               annexAPager.goTo(index);
               setTimeout(
@@ -2209,6 +2233,10 @@ const Sgha_annexA = ({
               );
             }}
             onNext={() => {
+              if (hasNextDoc && onLastAnnexAPage) {
+                if (typeof onNextDoc === "function") onNextDoc();
+                return;
+              }
               annexAPager.next();
               setTimeout(
                 () => window.scrollTo({ top: 0, behavior: "smooth" }),

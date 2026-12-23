@@ -7,6 +7,7 @@ import api from '../api/axios';
 import AgreementBodyHtml from './AgreementBodyHtml';
 import AgreementSectionPager from './AgreementSectionPager';
 import ProposeCustomClause from './ProposeCustomClause';
+import { CustomClauseNavBadge, useSectionCustomClauses } from './SghaChangeBadge';
 import useAgreementSectionPager from '../hooks/useAgreementSectionPager';
 import { CLAUSE_PARTS } from '../utils/customClauses';
 import {
@@ -289,14 +290,21 @@ const Sgha_mainagreemment = ({
     const resolvedAirportId =
         airportId ?? selectedCities[0]?.airport_id ?? null;
 
+    const customClauseCounts = useSectionCustomClauses(resolvedAirportId, CLAUSE_PARTS.main);
+
     const articlePages = useMemo(
         () =>
-            (mainAgreementSections || []).map((article) => ({
-                key: String(article.articleNumber),
-                label: `Article ${article.articleNumber}: ${article.articleTitle || ""}`.trim(),
-                article,
-            })),
-        [mainAgreementSections],
+            (mainAgreementSections || []).map((article) => {
+                const key = String(article.articleNumber);
+                const c = customClauseCounts.get(key);
+                return {
+                    key,
+                    label: `Article ${article.articleNumber}: ${article.articleTitle || ""}`.trim(),
+                    article,
+                    badge: c ? <CustomClauseNavBadge active={c.active} removed={c.removed} /> : null,
+                };
+            }),
+        [mainAgreementSections, customClauseCounts],
     );
 
     const pager = useAgreementSectionPager({

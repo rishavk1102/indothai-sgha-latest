@@ -10,6 +10,7 @@ import { fetchAircraftOptionsWithFallback } from "../api/clientCatalog";
 import AgreementBodyHtml from "./AgreementBodyHtml";
 import AgreementSectionPager from "./AgreementSectionPager";
 import ProposeCustomClause from "./ProposeCustomClause";
+import { CustomClauseNavBadge, useSectionCustomClauses } from "./SghaChangeBadge";
 import { sghaChangeRowStyle } from "./SghaChangeBadge";
 import { useAuth } from "../context/AuthContext";
 import { getSocket } from "../context/socket";
@@ -759,6 +760,11 @@ const Sgha_annexB = ({
     }
   };
 
+  const resolvedAirportId =
+    airportId ?? selectedCities[0]?.airport_id ?? null;
+
+  const customClauseCounts = useSectionCustomClauses(resolvedAirportId, CLAUSE_PARTS.annexB);
+
   // Charges pages come only from template data — no fallback list
   const annexBPages = useMemo(() => {
     if (!parsedSections.length) return [];
@@ -773,16 +779,16 @@ const Sgha_annexB = ({
       const keyBase = withNo.toLowerCase();
       seen[keyBase] = (seen[keyBase] || 0) + 1;
       const label = seen[keyBase] > 1 ? `${withNo} (${seen[keyBase]})` : withNo;
+      const anchorKey = String(section.headingNo || section.id || index + 1);
+      const c = customClauseCounts.get(anchorKey);
       return {
         key: String(section.headingNo || section.id || `b-${index}`),
         label,
         sectionIndex: index,
+        badge: c ? <CustomClauseNavBadge active={c.active} removed={c.removed} /> : null,
       };
     });
-  }, [parsedSections]);
-
-  const resolvedAirportId =
-    airportId ?? selectedCities[0]?.airport_id ?? null;
+  }, [parsedSections, customClauseCounts]);
 
   const annexBPager = useAgreementSectionPager({
     airportId: resolvedAirportId,

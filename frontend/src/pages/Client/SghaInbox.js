@@ -399,10 +399,39 @@ const SghaInbox = () => {
                       </td>
                       <td className="text-end text-nowrap">
                         <div className="d-inline-flex align-items-center gap-2">
+                          {CLIENT_REVIEWABLE.includes(row.workflow_status) ? (
+                            <Button
+                              label={row.workflow_status === "Reviewing" ? "Continue review" : "Review"}
+                              icon="pi pi-pencil"
+                              severity="warning"
+                              size="small"
+                              loading={busyId === `review-${row.submission_id}`}
+                              disabled={busyId != null}
+                              onClick={() =>
+                                startReview({ id: `review-${row.submission_id}`, reviewable: [row] })
+                              }
+                            />
+                          ) : (
+                            <Button
+                              label="Review"
+                              icon="pi pi-lock"
+                              severity="secondary"
+                              size="small"
+                              outlined
+                              disabled
+                              tooltip={
+                                row.workflow_status === "Completed"
+                                  ? "This SGHA is completed. It can no longer be changed."
+                                  : "Submitted. Waiting for IndoThai to accept or return it."
+                              }
+                              tooltipOptions={{ position: "top", showOnDisabled: true }}
+                            />
+                          )}
                           <Button
                             label={code ? `View ${code} SGHA` : "View SGHA"}
                             icon={pdfBusyKey === `view-${row.submission_id}` ? "pi pi-spin pi-spinner" : "pi pi-eye"}
-                            severity="warning"
+                            severity={CLIENT_REVIEWABLE.includes(row.workflow_status) ? "secondary" : "warning"}
+                            outlined={CLIENT_REVIEWABLE.includes(row.workflow_status)}
                             size="small"
                             disabled={pdfBusyKey != null}
                             onClick={() => viewRow(row)}

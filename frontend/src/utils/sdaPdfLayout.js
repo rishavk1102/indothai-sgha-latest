@@ -1243,20 +1243,7 @@ export function drawCover(doc, y, model) {
   ].filter(Boolean);
   if (termRows.length) {
     currentY = drawLabelValueTable(doc, currentY, termRows);
-    currentY += 3;
-  }
-
-  if (model.extras && model.extras.length) {
-    currentY = drawParagraphBanner(doc, currentY, "SUBMISSION DETAILS");
-    currentY = drawLabelValueTable(
-      doc,
-      currentY,
-      model.extras.map((row) => ({
-        label: row.label,
-        value: row.link ? [{ text: row.value }] : row.value,
-      })),
-    );
-    currentY += 4;
+    currentY += 9;
   }
 
   setFont(doc, "bold", font.heading);

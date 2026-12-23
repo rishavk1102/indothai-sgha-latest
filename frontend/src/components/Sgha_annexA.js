@@ -21,7 +21,7 @@ import {
 } from "../utils/annexASelection";
 import { diffKeys, selectionKeySet } from "../utils/sghaWorkflow";
 import AgreementBodyHtml from "./AgreementBodyHtml";
-import SghaChangeBadge, { SghaChangeLegend, sghaChangeStyle } from "./SghaChangeBadge";
+import SghaChangeBadge, { CustomClauseNavBadge, SghaChangeLegend, sghaChangeStyle, useSectionCustomClauses } from "./SghaChangeBadge";
 import AgreementSectionPager from "./AgreementSectionPager";
 import ProposeCustomClause from "./ProposeCustomClause";
 import { useAppMessageDialog } from "../hooks/useAppMessageDialog";
@@ -2034,20 +2034,25 @@ const Sgha_annexA = ({
       </Card>
     ),
   };
-  const pagerPages = reviewDiff
-    ? annexAPages.map((page) => {
-        const inPage = (key) => String(key).startsWith(`${page.key}.`);
-        return {
-          ...page,
-          badge: (
-            <SghaChangeBadge
-              added={reviewDiff.added.filter(inPage).length}
-              removed={reviewDiff.removed.filter(inPage).length}
-            />
-          ),
-        };
-      })
-    : annexAPages;
+  const customClauseCounts = useSectionCustomClauses(airportId, CLAUSE_PARTS.annexA);
+  const pagerPages = annexAPages.map((page) => {
+    const c = customClauseCounts.get(String(page.key));
+    const inPage = (key) => String(key).startsWith(`${page.key}.`);
+    const added = reviewDiff ? reviewDiff.added.filter(inPage).length : 0;
+    const removed = reviewDiff ? reviewDiff.removed.filter(inPage).length : 0;
+    if (!added && !removed && !c) return page;
+    return {
+      ...page,
+      badge: (
+        <span className="d-inline-flex align-items-center gap-1 flex-shrink-0">
+          {(added > 0 || removed > 0) && (
+            <SghaChangeBadge added={added} removed={removed} />
+          )}
+          {c && <CustomClauseNavBadge active={c.active} removed={c.removed} />}
+        </span>
+      ),
+    };
+  });
 
   const otherAirports = (airports || []).filter(
     (a) => a?.airport_id != null && String(a.airport_id) !== String(airportId),

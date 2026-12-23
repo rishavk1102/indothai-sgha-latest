@@ -94,16 +94,45 @@ export function getAirportCustomClauses(airportId, draft = loadClientDraft()) {
   return Array.isArray(map[key]) ? [...map[key]] : [];
 }
 
+export const CUSTOM_CLAUSES_CHANGED_EVENT = "sgha:custom-clauses-changed";
+
 export function setAirportCustomClauses(airportId, clauses = []) {
   if (airportId == null) return loadClientDraft();
   const key = String(airportId);
   const map = getCustomClausesByAirport();
-  return saveClientDraft({
+  const next = saveClientDraft({
     customClausesByAirport: {
       ...map,
       [key]: Array.isArray(clauses) ? clauses : [],
     },
   });
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent(CUSTOM_CLAUSES_CHANGED_EVENT, { detail: { airportId: key } }),
+    );
+  }
+  return next;
+}
+
+/** Count active and removed (server-backed withdrawn) custom clauses per section key. */
+export function countCustomClausesBySection(airportId, part, draft = loadClientDraft()) {
+  const counts = new Map();
+  if (airportId == null) return counts;
+  const partNorm = String(part || "").toLowerCase();
+  getAirportCustomClauses(airportId, draft).forEach((c) => {
+    if (!c) return;
+    if (partNorm && String(c.part || "").toLowerCase() !== partNorm) return;
+    const key = c.anchorSectionKey == null ? "" : String(c.anchorSectionKey).trim();
+    if (!key) return;
+    const entry = counts.get(key) || { active: 0, removed: 0 };
+    if (c.status === "withdrawn") {
+      if (c.clauseId) entry.removed += 1;
+    } else {
+      entry.active += 1;
+    }
+    if (entry.active || entry.removed) counts.set(key, entry);
+  });
+  return counts;
 }
 
 export function listActiveAirportClauses(airportId, draft = loadClientDraft()) {

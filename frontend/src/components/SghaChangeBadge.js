@@ -1,4 +1,8 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+import {
+  countCustomClausesBySection,
+  CUSTOM_CLAUSES_CHANGED_EVENT,
+} from "../utils/customClauses";
 
 const ADD = { color: "#1e7b34", soft: "#e6f4ea" };
 const REM = { color: "#c0392b", soft: "#fce7e4" };
@@ -190,5 +194,62 @@ export function SghaChangeLegend({
         )}
       </span>
     </div>
+  );
+}
+
+const CLAUSE_PILL = { color: "#7b3f98", soft: "#f3e8f8" };
+
+/** Live map of sectionKey -> { active, removed } custom clause counts for one part. */
+export function useSectionCustomClauses(airportId, part) {
+  const [counts, setCounts] = useState(() => countCustomClausesBySection(airportId, part));
+
+  useEffect(() => {
+    const refresh = () => setCounts(countCustomClausesBySection(airportId, part));
+    refresh();
+    window.addEventListener(CUSTOM_CLAUSES_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(CUSTOM_CLAUSES_CHANGED_EVENT, refresh);
+  }, [airportId, part]);
+
+  return counts;
+}
+
+/** Compact left-nav indicator when custom clauses are added/edited or removed in a section. */
+export function CustomClauseNavBadge({ active = 0, removed = 0 }) {
+  if (!active && !removed) return null;
+  const pill = (text, tone, title) => (
+    <span
+      title={title}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        padding: "1px 6px",
+        borderRadius: 999,
+        fontSize: "0.7rem",
+        fontWeight: 600,
+        lineHeight: 1.35,
+        background: tone.soft,
+        color: tone.color,
+        border: `1px solid ${tone.color}`,
+        whiteSpace: "nowrap",
+      }}
+    >
+      {text}
+    </span>
+  );
+  return (
+    <span className="d-inline-flex align-items-center gap-1 flex-shrink-0">
+      {active > 0 &&
+        pill(
+          `+${active}C`,
+          CLAUSE_PILL,
+          `${active} custom clause${active === 1 ? "" : "s"} in this section`,
+        )}
+      {removed > 0 &&
+        pill(
+          `−${removed}C`,
+          REM,
+          `${removed} custom clause${removed === 1 ? "" : "s"} removed from this section`,
+        )}
+    </span>
   );
 }

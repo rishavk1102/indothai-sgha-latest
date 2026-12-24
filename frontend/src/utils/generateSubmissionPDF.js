@@ -1411,11 +1411,12 @@ export const generateSubmissionPDF = async (
         const bodyLines = body ? doc.splitTextToSize(body, textWidth) : [];
         const totalLines = titleLines.length + bodyLines.length;
         const blockHeight = totalLines * lineHeight + padY * 2;
-        checkPageBreak(blockHeight + 4);
+        checkPageBreak(blockHeight + 6);
 
+        const boxTop = yPos + 1;
         if (style?.fill) {
           doc.setFillColor(...style.fill);
-          doc.rect(margin, yPos - 3.5, maxWidth, blockHeight, "F");
+          doc.rect(margin, boxTop, maxWidth, blockHeight, "F");
         }
         if (style?.textColor) {
           doc.setTextColor(...style.textColor);
@@ -1423,7 +1424,7 @@ export const generateSubmissionPDF = async (
           doc.setTextColor(0, 0, 0);
         }
 
-        let cursorY = yPos + padY;
+        let cursorY = boxTop + padY + 3.5;
         const drawLines = (lines) => {
           doc.setFont("helvetica", "normal");
           lines.forEach((line) => {
@@ -1441,7 +1442,7 @@ export const generateSubmissionPDF = async (
 
         doc.setTextColor(0, 0, 0);
         doc.setFont("helvetica", "normal");
-        yPos = cursorY + padY + 2;
+        yPos = boxTop + blockHeight + 3;
       });
     };
 

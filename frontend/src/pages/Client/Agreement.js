@@ -274,14 +274,12 @@ const Agreement = () => {
       if (Number.isInteger(initialDraft.agreementIndex)) {
         return initialDraft.agreementIndex;
       }
-      // Clients start their review on Annex A (the data they are reviewing).
-      return isReviewFlow ? DOC_ANNEX_A : DOC_MAIN;
+      return DOC_MAIN;
     });
 
     /**
      * Tab / pager order (same for admin and client review):
      * Main Agreement → Annex A → Annex B (Annex A omitted if absent).
-     * Clients reviewing an SGHA simply open on Annex A first.
      */
     const docOrder = useMemo(
       () =>
@@ -292,7 +290,7 @@ const Agreement = () => {
     );
 
     /** Document to open when entering/continuing an airport. */
-    const entryDoc = isReviewFlow && hasAnnexA ? DOC_ANNEX_A : DOC_MAIN;
+    const entryDoc = DOC_MAIN;
 
     const agreementSteps = useMemo(
       () =>
@@ -699,11 +697,7 @@ const Agreement = () => {
       setShowReview(false);
       if (isReviewFlow) {
         const p = getAirportAgreementProgress(activeAirportId);
-        // Prefer Annex A first, then Main Agreement, then Annex B.
-        const preferred = hasAnnexA
-          ? [DOC_ANNEX_A, DOC_MAIN, DOC_ANNEX_B]
-          : docOrder;
-        const nextStep = preferred.find((docIndex) => {
+        const nextStep = docOrder.find((docIndex) => {
           if (docIndex === DOC_MAIN) return !p.main;
           if (docIndex === DOC_ANNEX_A) return !p.annexA;
           if (docIndex === DOC_ANNEX_B) return !p.annexB;

@@ -467,10 +467,9 @@ export async function loadWorkflowIntoWizard(submissionIds, { mode, client = nul
   )
     ? saved.activeAirportId
     : firstId;
-  // Clients start their review on Annex A (the data they are reviewing).
   const agreementIndex = Number.isInteger(saved?.agreementIndex)
     ? saved.agreementIndex
-    : mode === "review" ? 1 : 0;
+    : 0;
 
   if (savedAirportId != null) {
     const record = records[selectedCities.findIndex((c) => String(c.airport_id) === String(savedAirportId))];

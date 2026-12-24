@@ -55,6 +55,14 @@ export const AuthProvider = ({ children }) => {
   };
 
   const login = (authData) => {
+    // Clear any leftover draft/workflow/Annex A cache from a previous session before storing new auth.
+    sessionStorage.clear();
+    try {
+      localStorage.removeItem("sgha_annex_a_states");
+    } catch {
+      /* ignore storage errors */
+    }
+
     setIsAuthenticated(true);
     setRole(authData.role);
     setRoleId(authData.roleId);

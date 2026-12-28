@@ -59,7 +59,7 @@ const PortalLogin = ({ kind }) => {
         { email, password, loginType: copy.loginType },
         { withCredentials: true },
       );
-      login(response.data);
+      await login(response.data);
       showMessage("success", `Welcome ${response.data.name}`);
       navigate(copy.after, { replace: true });
     } catch (error) {

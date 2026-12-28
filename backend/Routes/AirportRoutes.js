@@ -6,6 +6,14 @@ const Airport = require('../Models/Airport');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
+
+async function denyScopedNetworkWrite(req, res) {
+    const scope = await scopeFromRequest(req);
+    if (scope.unrestricted && !scope.isClient) return false;
+    res.status(403).json({ message: 'Only Super Admin and Admin can change airports.' });
+    return true;
+}
 const multer = require('multer');
 const s3Client = require('../config/spacesConfig');
 const { PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3'); // Import AWS SDK v3
@@ -67,6 +75,7 @@ router.post('/add_airport/:page_name', authenticateToken, checkPermission('add')
     let transaction;
 
     try {
+        if (await denyScopedNetworkWrite(req, res)) return;
         transaction = await sequelize.transaction();
         let iconUrl = null;
 
@@ -222,6 +231,8 @@ router.put(
         let transaction;
 
         try {
+            const scope = await scopeFromRequest(req);
+            if (rejectAirport(res, scope, airport_id)) return;
             transaction = await sequelize.transaction();
 
             const airport = await Airport.findByPk(airport_id, { transaction });
@@ -369,6 +380,7 @@ router.delete(
         let transaction;
 
         try {
+            if (await denyScopedNetworkWrite(req, res)) return;
             transaction = await sequelize.transaction();
 
             const airport = await Airport.findByPk(airport_id, { transaction });
@@ -431,6 +443,7 @@ router.post('/duplicate_airport/:airport_id/:page_name', authenticateToken, chec
 
     let transaction;
     try {
+        if (await denyScopedNetworkWrite(req, res)) return;
         transaction = await sequelize.transaction();
 
         const originalAirport = await Airport.findByPk(airport_id, { transaction });

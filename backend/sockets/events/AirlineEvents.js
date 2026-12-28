@@ -5,6 +5,7 @@ const Airport = require("../../Models/Airport");
 const Client = require("../../Models/Client");
 const Airline = require("../../Models/Airlines");
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, airportWhere, allowsAirport } = require("../../services/airportScope");
 
 
 module.exports = (io, socket) => {
@@ -41,6 +42,10 @@ module.exports = (io, socket) => {
             if (client_id) {
                 whereClause.client_id = client_id;
             }
+
+            const scope = await requireSocketScope(socket, 'view-airlines-error');
+            if (!scope) return;
+            Object.assign(whereClause, airportWhere(scope, 'airport_id'));
 
             const airlines = await Airline.findAll({
                 where: whereClause,
@@ -87,7 +92,10 @@ module.exports = (io, socket) => {
         }
 
         try {
+            const scope = await requireSocketScope(socket, 'fetch-airlines-error');
+            if (!scope) return;
             const airlines = await Airline.findAll({
+                where: airportWhere(scope, 'airport_id'),
                 attributes: ['airline_id', 'airline_name', 'iata'],
             });
 
@@ -139,6 +147,11 @@ module.exports = (io, socket) => {
                     message: 'Airline not found',
                 });
             }
+            const scope = await requireSocketScope(socket, 'fetch-airline-by-id-error');
+            if (!scope) return;
+            if (!allowsAirport(scope, airline.airport_id)) {
+                return socket.emit('fetch-airline-by-id-error', { message: 'Airline not found' });
+            }
 
             socket.emit('fetch-airline-by-id-success', airline);
         } catch (err) {
@@ -158,7 +171,15 @@ module.exports = (io, socket) => {
         }
 
         try {
-            const whereClause = {};
+            const scope = await requireSocketScope(socket, 'fetch-airlines-by-params-error');
+            if (!scope) return;
+            if (airport_id && !allowsAirport(scope, airport_id)) {
+                return socket.emit('fetch-airlines-by-params-error', {
+                    message: 'No airlines found with the given filters.',
+                });
+            }
+
+            const whereClause = { ...airportWhere(scope, 'airport_id') };
 
             if (client_id) whereClause.client_id = client_id;
             if (airport_id) whereClause.airport_id = airport_id;

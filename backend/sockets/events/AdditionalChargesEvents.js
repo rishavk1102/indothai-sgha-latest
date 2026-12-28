@@ -5,6 +5,7 @@ const Business = require("../../Models/Business");
 const Airport = require("../../Models/Airport");
 const NewAdditionalCharges = require('../../NewModels/NewAdditionalCharges');
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, airportWhere, allowsAirport } = require("../../services/airportScope");
 
 module.exports = (io, socket) => {
     // 🔎 VIEW all additional charges (with search + sort + pagination)
@@ -24,10 +25,21 @@ module.exports = (io, socket) => {
 
         try {
             // Build WHERE clause
+            const scope = await requireSocketScope(socket, 'view-additional-charges-error');
+            if (!scope) return;
+            if (Airport_id && !allowsAirport(scope, Airport_id)) {
+                return socket.emit('view-additional-charges-no-content', {
+                    status: 204,
+                    message: "No additional charges found."
+                });
+            }
+
             let whereClause = {
                 Business_id,
-                Airport_id
+                Airport_id,
+                ...airportWhere(scope, 'Airport_id')
             };
+            if (Airport_id) whereClause.Airport_id = Airport_id;
 
             // 🔹 Apply search filter
             if (searchTerm) {
@@ -70,7 +82,13 @@ module.exports = (io, socket) => {
         }
 
         try {
-            const whereClause = {};
+            const scope = await requireSocketScope(socket, 'fetch-additional-charges-error');
+            if (!scope) return;
+            if (Airport_id && !allowsAirport(scope, Airport_id)) {
+                return socket.emit('fetch-additional-charges-error', { message: "No additional charges found." });
+            }
+
+            const whereClause = { ...airportWhere(scope, 'Airport_id') };
             if (Business_id) whereClause.Business_id = Business_id;
             if (Airport_id) whereClause.Airport_id = Airport_id;
 
@@ -126,7 +144,13 @@ module.exports = (io, socket) => {
 
         try {
             // Build WHERE clause - only add filters if provided
-            let whereClause = {};
+            const scope = await requireSocketScope(socket, 'view-new-additional-charges-error');
+            if (!scope) return;
+            if (Airport_id && !allowsAirport(scope, Airport_id)) {
+                return socket.emit('view-new-additional-charges-success', []);
+            }
+
+            let whereClause = { ...airportWhere(scope, 'Airport_id') };
 
             if (Business_id) {
                 whereClause.Business_id = Business_id;

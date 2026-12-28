@@ -15,7 +15,7 @@ import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 const ClientLinksPage = () => {
-    const { role, roleId } = useAuth();
+    const { role, roleId, can } = useAuth();
     const PAGE_NAME = PAGE_PERMISSION_NAMES.clientsInvite;
     const socket = getSocket();
     const [loading, setLoading] = useState(true);
@@ -140,6 +140,7 @@ const ClientLinksPage = () => {
                     subtitle="Registration links you send to new clients so they can sign up."
                     items={[{ label: "Invite links" }]}
                     extra={
+                        can(PAGE_NAME, "add") ? (
                         <Button
                             onClick={() => setClientDialogVisible(true)}
                             loading={loading}
@@ -147,6 +148,7 @@ const ClientLinksPage = () => {
                             icon="pi pi-link"
                             className="py-2"
                         />
+                        ) : null
                     }
                 />
                 <EmployeeRelatedLinks

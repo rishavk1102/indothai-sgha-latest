@@ -5,6 +5,7 @@ const CompanyAircraft = require('../NewModels/CompanyAircraft');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 // ✅ Add CompanyAircraft
 router.post('/add_company_aircraft/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
@@ -23,6 +24,8 @@ router.post('/add_company_aircraft/:page_name', authenticateToken, checkPermissi
 
   let transaction;
   try {
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, airport_id)) return;
     transaction = await sequelize.transaction();
 
     const newCompanyAircraft = await CompanyAircraft.create({
@@ -74,6 +77,11 @@ router.put('/edit_company_aircraft/:aircraft_id/:page_name', authenticateToken, 
     const aircraft = await CompanyAircraft.findByPk(aircraft_id, { transaction });
 
     if (!aircraft) return res.status(404).json({ message: 'Company Aircraft not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, aircraft.airport_id) || rejectAirport(res, scope, airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await aircraft.update({
       business_id,
@@ -112,6 +120,11 @@ router.delete('/delete_company_aircraft/:aircraft_id/:page_name', authenticateTo
     const aircraft = await CompanyAircraft.findByPk(aircraft_id, { transaction });
 
     if (!aircraft) return res.status(404).json({ message: 'Company Aircraft not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, aircraft.airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await aircraft.destroy({ transaction });
     await transaction.commit();

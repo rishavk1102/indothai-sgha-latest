@@ -22,7 +22,7 @@ import { useAuth } from "../../context/AuthContext.js";
 import Edit_handling_companies from "../../components/Edit_handling_companies.js";
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Headquarters = () => {
-  const { role, roleId } = useAuth(); // Get roleId from the context
+  const { role, roleId, can } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkHeadquarters;
   const socket = getSocket();
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -161,6 +161,7 @@ const Headquarters = () => {
         subtitle="IndoThai handling companies (headquarters) that own airports and pricing."
         items={[{ label: "Handling companies" }]}
         primaryLabel="Add company"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setVisibleRight(true)}
       />
       <EmployeeRelatedLinks
@@ -253,6 +254,7 @@ const Headquarters = () => {
                           style={{ cursor: 'pointer' }}
                         ><Badge value={business.clients?.length || 0} severity="info"></Badge> </span></td>
                         <td data-label="Action">
+                          {can(PAGE_NAME, "edit") ? (
                           <Button
                             tooltip="Edit"
                             icon="pi pi-pencil"
@@ -266,6 +268,8 @@ const Headquarters = () => {
                               setVisibleRight2(true);            // Open the sidebar
                             }}
                           />
+                          ) : null}
+                          {can(PAGE_NAME, "add") ? (
                           <Button
                             tooltip="Duplicate"
                             icon="pi pi-copy"
@@ -276,6 +280,7 @@ const Headquarters = () => {
                             text
                             onClick={() => handleDuplicate(business.business_id)}
                           />
+                          ) : null}
                           <Button
                             tooltip="View airports"
                             icon="pi pi-eye"

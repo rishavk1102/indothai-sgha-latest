@@ -6,6 +6,7 @@ const Client = require("../../Models/Client");
 const Airline = require("../../Models/Airlines");
 const User = require("../../Models/User");
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, airportWhere, allowsAirport } = require("../../services/airportScope");
 
 module.exports = (io, socket) => {
 
@@ -41,6 +42,10 @@ module.exports = (io, socket) => {
             if (business_id) {
                 whereClause.business_id = business_id;
             }
+
+            const scope = await requireSocketScope(socket, 'view-airports-error');
+            if (!scope) return;
+            Object.assign(whereClause, airportWhere(scope, 'airport_id'));
 
             const airports = await Airport.findAll({
                 where: whereClause,
@@ -117,28 +122,22 @@ module.exports = (io, socket) => {
         }
 
         try {
-            if (!user_id) {
-                return socket.emit('fetch-airports-error', {
-                    message: 'Missing user ID.',
-                });
-            }
+            const scope = await requireSocketScope(socket, 'fetch-airports-error');
+            if (!scope) return;
 
-            const user = await User.findByPk(user_id, {
-                include: {
-                    model: Airport,
-                    as: 'airports',
-                    attributes: ['airport_id', 'name', 'iata'],
-                    through: { attributes: [] } // exclude join table
-                }
+            const airports = await Airport.findAll({
+                where: airportWhere(scope, 'airport_id'),
+                attributes: ['airport_id', 'name', 'iata'],
+                order: [['name', 'ASC']],
             });
 
-            if (!user || !user.airports || user.airports.length === 0) {
+            if (!airports.length) {
                 return socket.emit('fetch-airports-error', {
                     message: 'No associated airports found.',
                 });
             }
 
-            socket.emit('fetch-airports-success', user.airports);
+            socket.emit('fetch-airports-success', airports);
         } catch (err) {
             console.error('❌ Failed to fetch airports:', err);
             socket.emit('fetch-airports-error', {
@@ -158,8 +157,10 @@ module.exports = (io, socket) => {
         }
 
         try {
+            const scope = await requireSocketScope(socket, 'fetch-airports-by-business-error');
+            if (!scope) return;
             const airports = await Airport.findAll({
-                where: { business_id },
+                where: { business_id, ...airportWhere(scope, 'airport_id') },
                 attributes: ['airport_id', 'name', 'iata'],
             });
             if (!airports || airports.length === 0) {
@@ -198,7 +199,10 @@ socket.on('fetch-all-airports', async ({ role_id, page_name }) => {
     }
 
     try {
+        const scope = await requireSocketScope(socket, 'fetch-all-airports-error');
+        if (!scope) return;
         const airports = await Airport.findAll({
+            where: airportWhere(scope, 'airport_id'),
             include: [
                 {
                     model: Business,

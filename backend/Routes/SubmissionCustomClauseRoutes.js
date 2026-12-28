@@ -5,6 +5,40 @@ const ClientAnnexASubmission = require("../NewModels/ClientAnnexASubmission");
 const {
   normalizeClausePart: normalizePart,
 } = require("../services/customClauseWorkflow");
+const jwt = require("jsonwebtoken");
+const { loadScope, allowsSubmission } = require("../services/airportScope");
+
+router.use((req, res, next) => {
+  const header = req.headers.authorization || "";
+  const bearer = /^Bearer\s+/i.test(header) ? header.replace(/^Bearer\s+/i, "").trim() : "";
+  const token = req.cookies?.accessToken || bearer;
+  if (!token) return next();
+  jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
+    if (err || !user) return next();
+    req.user = user;
+    try {
+      req.scope = await loadScope(user.id, user.Role_id || user.role_id);
+    } catch (scopeError) {
+      return res.status(500).json({ message: "Could not check airport access" });
+    }
+    return next();
+  });
+});
+
+router.param("submission_id", async (req, res, next, submissionId) => {
+  try {
+    if (!req.scope || req.scope.unrestricted || req.scope.isClient) return next();
+    const row = await ClientAnnexASubmission.findByPk(submissionId, {
+      attributes: ["submission_id", "form_details"],
+    });
+    if (!row || !allowsSubmission(req.scope, row)) {
+      return res.status(404).json({ message: "Submission not found" });
+    }
+    return next();
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
 
 /**
  * POST /api/client/annex-a-submissions/:submission_id/custom-clauses
@@ -270,7 +304,14 @@ router.get("/custom-clauses/pending-submissions", async (req, res) => {
       where: { status: "pending" },
       raw: true,
     });
-    const ids = [...new Set(rows.map((r) => r.submission_id))];
+    let ids = [...new Set(rows.map((r) => r.submission_id))];
+    if (req.scope && !req.scope.unrestricted && !req.scope.isClient && ids.length) {
+      const submissions = await ClientAnnexASubmission.findAll({
+        where: { submission_id: ids },
+        attributes: ["submission_id", "form_details"],
+      });
+      ids = submissions.filter((row) => allowsSubmission(req.scope, row)).map((row) => row.submission_id);
+    }
     return res.status(200).json({ data: ids });
   } catch (err) {
     console.error("pending custom clause submissions:", err);

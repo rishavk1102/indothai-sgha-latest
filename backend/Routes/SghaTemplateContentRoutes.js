@@ -3,13 +3,13 @@ const router = express.Router();
 const Template = require('../NewModels/Template');
 const TemplateYears = require('../NewModels/TemplateYears');
 const { authenticateToken } = require('../middleware/authMiddleware');
-const { checkPermission } = require('../middleware/checkPermission');
+const { checkPermission, checkTemplateSavePermission } = require('../middleware/checkPermission');
 
 // Save or update template content
 router.post(
   '/save/:page_name',
   authenticateToken,
-  checkPermission('add'),
+  checkTemplateSavePermission,
   async (req, res) => {
     try {
       const { year, type, content, template_id, template_name } = req.body;

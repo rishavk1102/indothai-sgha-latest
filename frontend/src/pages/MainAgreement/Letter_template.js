@@ -19,7 +19,7 @@ import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISS
 
 const Letter_template = () => {
   const navigate = useNavigate(); // Initialize the navigate function
-  const {roleId} = useAuth(); // Get roleId from the context
+  const {roleId, can} = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.templatesMainAgreement;
   const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
   const [templates, setTemplates] = useState([]);
@@ -192,6 +192,7 @@ useEffect(() => {
           className="p-button-sm border-0"
           onClick={() => handleAction('view', rowData.template_id)}
         />
+        {can(PAGE_NAME, "edit") ? (
         <Button
           title="Edit"
           outlined
@@ -200,6 +201,7 @@ useEffect(() => {
           className="p-button-sm border-0"
           onClick={() => handleAction('edit', rowData.template_id)}
         />
+        ) : null}
         {/* <CustomConfirmPopup
           message="Are you sure you want to duplicate this Template?"
           icon="pi pi-exclamation-triangle"
@@ -222,6 +224,7 @@ useEffect(() => {
                     onClick={() => handleAction('send', rowData.template_id)}
                 /> */}
 
+        {can(PAGE_NAME, "delete") ? (
         <CustomConfirmPopup
           message="Are you sure you want to Delete this Template?"
           icon="pi pi-exclamation-triangle"
@@ -234,6 +237,7 @@ useEffect(() => {
           onConfirm={() => handleAction('delete', rowData.template_id)}
           onReject={() => console.log('Duplicate action canceled')}
         />
+        ) : null}
 
 
 
@@ -290,6 +294,7 @@ if (unauthorized) {
               backLabel="Templates"
               items={[{ label: "Main Agreement" }]}
               primaryLabel="Add letter"
+              permissionPage={PAGE_NAME}
               onPrimary={() => navigate("/dashboard/addagreement")}
             />
           </Col>

@@ -14,7 +14,7 @@ import FlightTypeServices from "../../components/FlightTypeServices.js";
 import AddServicePriceSidebar from "../../components/AddServicePriceSidebar.js";
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Services_Price = () => {
-    const { roleId, userId } = useAuth();
+    const { roleId, userId, can } = useAuth();
     const socket = getSocket();
     const PAGE_NAME = PAGE_PERMISSION_NAMES.pricingServices;
     const [sidebarVisible, setSidebarVisible] = useState(false);
@@ -179,6 +179,7 @@ const Services_Price = () => {
                 subtitle="Handling rates per aircraft type and service, by handling company and airport."
                 items={[{ label: "Services price" }]}
                 primaryLabel="Add service"
+                permissionPage={PAGE_NAME}
                 onPrimary={() => setSidebarVisible(true)}
             />
             <EmployeeRelatedLinks

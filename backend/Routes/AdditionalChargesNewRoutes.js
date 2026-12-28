@@ -5,6 +5,7 @@ const NewAdditionalCharges = require('../NewModels/NewAdditionalCharges');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 // ✅ Add New Additional Charges
 router.post('/add_additional_charge/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
@@ -12,6 +13,8 @@ router.post('/add_additional_charge/:page_name', authenticateToken, checkPermiss
   let transaction;
 
   try {
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, Airport_id)) return;
     transaction = await sequelize.transaction();
 
     const newCharge = await NewAdditionalCharges.create({
@@ -50,6 +53,11 @@ router.put('/edit_additional_charge/:id/:page_name', authenticateToken, checkPer
     const charge = await NewAdditionalCharges.findByPk(id, { transaction });
 
     if (!charge) return res.status(404).json({ message: 'Additional charge not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, charge.Airport_id) || rejectAirport(res, scope, Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await charge.update({
       Business_id,
@@ -86,6 +94,11 @@ router.delete('/delete_additional_charge/:id/:page_name', authenticateToken, che
     const charge = await NewAdditionalCharges.findByPk(id, { transaction });
 
     if (!charge) return res.status(404).json({ message: 'Additional charge not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, charge.Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await charge.destroy({ transaction });
     await transaction.commit();

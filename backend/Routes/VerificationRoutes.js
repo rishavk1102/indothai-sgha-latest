@@ -14,6 +14,16 @@ const UserBusiness = require('../Models/UserBusiness');
 const UserAirport = require('../Models/UserAirports');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler'); // adjust the path as needed
+const { loadScope, isUnrestrictedRole } = require('../services/airportScope');
+
+async function requireUnrestrictedStaff(req, res) {
+    const scope = await loadScope(req.user.id, req.user.Role_id || req.user.role_id);
+    if (!scope.unrestricted || scope.isClient) {
+        res.status(403).json({ message: 'Only Super Admin and Admin can change staff access.' });
+        return null;
+    }
+    return scope;
+}
 //Employee Promotion 
 router.post('/update-user-role-location/:page_name', authenticateToken, checkPermission('edit'), async (req, res) => {
     const { user_id, user_type, date_of_joining, business_ids = [], airport_ids = [] } = req.body;
@@ -23,6 +33,10 @@ router.post('/update-user-role-location/:page_name', authenticateToken, checkPer
     // Check if the user_type is 'SuperAdmin'
     if (user_type === 'SuperAdmin') {
         return res.status(400).json({ message: 'Cannot update user to SuperAdmin role' });
+    }
+    if (!(await requireUnrestrictedStaff(req, res))) return;
+    if (!isUnrestrictedRole(user_type) && (!Array.isArray(airport_ids) || airport_ids.length === 0)) {
+        return res.status(400).json({ message: 'Choose at least one airport for this role.' });
     }
 
     try {
@@ -141,6 +155,7 @@ router.put('/user/update-airports/:page_name/:user_id', authenticateToken, check
     if (!Array.isArray(airport_ids) || airport_ids.length === 0) {
         return res.status(400).json({ message: 'Please provide a valid list of airport IDs.' });
     }
+    if (!(await requireUnrestrictedStaff(req, res))) return;
 
     let transaction;
 
@@ -199,6 +214,7 @@ router.put('/user/update-businesses/:page_name/:user_id', authenticateToken, che
     if (!Array.isArray(business_ids) || business_ids.length === 0) {
         return res.status(400).json({ message: 'Please provide a valid list of business IDs.' });
     }
+    if (!(await requireUnrestrictedStaff(req, res))) return;
 
     let transaction;
 

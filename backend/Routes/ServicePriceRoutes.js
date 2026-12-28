@@ -5,6 +5,7 @@ const ServicePrice = require('../Models/ServicePrice');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 
 
@@ -16,6 +17,8 @@ router.post('/add_service_price/:page_name', authenticateToken, checkPermission(
   let transaction;
 
   try {
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, Airport_id)) return;
     transaction = await sequelize.transaction();
 
     // 🔍 Check if the exact same record already exists
@@ -73,6 +76,11 @@ router.put('/edit_service_price/:service_price_id/:page_name', authenticateToken
     const servicePrice = await ServicePrice.findByPk(service_price_id, { transaction });
 
     if (!servicePrice) return res.status(404).json({ message: 'Service Price not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, servicePrice.Airport_id) || rejectAirport(res, scope, Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await servicePrice.update({
       Business_id,
@@ -110,6 +118,11 @@ router.delete('/delete_service_price/:service_price_id/:page_name', authenticate
     const servicePrice = await ServicePrice.findByPk(service_price_id, { transaction });
 
     if (!servicePrice) return res.status(404).json({ message: 'Service Price not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, servicePrice.Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await servicePrice.destroy({ transaction });
     await transaction.commit();
@@ -139,6 +152,11 @@ router.post('/duplicate_service_price/:service_price_id/:page_name', authenticat
     const original = await ServicePrice.findByPk(service_price_id, { transaction });
 
     if (!original) return res.status(404).json({ message: 'Original Service Price not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, original.Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     const duplicate = await ServicePrice.create({
       Business_id: original.Business_id,

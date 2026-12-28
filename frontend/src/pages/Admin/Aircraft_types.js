@@ -22,7 +22,7 @@ import Edit_Aircraft from "../../components/Edit_Aircraft.js";
 import { EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 const Aircraft_types = () => {
-    const { role, roleId } = useAuth(); // Get roleId from the context
+    const { role, roleId, can } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.networkAircraftTypes;
     const socket = getSocket();
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -227,6 +227,7 @@ const Aircraft_types = () => {
                     </Breadcrumb>
                 </Col>
                 <Col md={12} lg={4} className="text-end">
+                    {can(PAGE_NAME, "add") ? (
                     <Button
                         label="Aircraft Type"
                         icon="pi pi-plus"
@@ -234,6 +235,7 @@ const Aircraft_types = () => {
                         className="py-2"
                         onClick={() => setVisible(true)}
                     />
+                    ) : null}
                     </Col>
                 </Row>
                 <EmployeeRelatedLinks
@@ -404,6 +406,7 @@ const Aircraft_types = () => {
                                                             </Link>
                                                         </td> */}
                                                         <td>
+                                                            {can(PAGE_NAME, "edit") ? (
                                                             <Button
                                                                 tooltip="Edit"
                                                                 icon="pi pi-pencil"
@@ -417,6 +420,8 @@ const Aircraft_types = () => {
                                                                     setVisibleEdit(true);            // Open the sidebar
                                                                 }}
                                                             />
+                                                            ) : null}
+                                                            {can(PAGE_NAME, "add") ? (
                                                             <Button
                                                                 tooltip="Duplicate"
                                                                 icon="pi pi-copy"
@@ -427,6 +432,8 @@ const Aircraft_types = () => {
                                                                 text
                                                                 onClick={() => handleDuplicate(aircraft.aircraft_id)}
                                                             />
+                                                            ) : null}
+                                                            {can(PAGE_NAME, "delete") ? (
                                                             <Button
                                                                 tooltip="Delete"
                                                                 icon="pi pi-trash"
@@ -437,6 +444,7 @@ const Aircraft_types = () => {
                                                                 text
                                                                 onClick={() => handleDeleteAirport(aircraft.aircraft_id)}
                                                             />
+                                                            ) : null}
                                                         </td>
                                                     </tr>
                                                 ))

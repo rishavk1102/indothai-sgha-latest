@@ -18,9 +18,18 @@ function initializeSocket(server) {
         maxHttpBufferSize: 15 * 1024 * 1024,
     });
 
-    // Authentication middleware removed - socket connects without auth
+    // Identify the signed-in user when a token is present. Airport scope uses socket.user.
     io.use((socket, next) => {
-        // Allow all connections without authentication
+        try {
+            const header = socket.handshake.headers?.cookie || "";
+            const cookies = cookie.parse(header);
+            const authToken = socket.handshake.auth?.token;
+            const bearer = String(socket.handshake.headers?.authorization || "").replace(/^Bearer\s+/i, "").trim();
+            const token = authToken || cookies.accessToken || bearer;
+            if (token) socket.user = jwt.verify(token, process.env.JWT_SECRET);
+        } catch (err) {
+            socket.user = null;
+        }
         return next();
     });
 

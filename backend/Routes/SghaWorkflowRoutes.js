@@ -4,6 +4,7 @@ const crypto = require("crypto");
 const { Op } = require("sequelize");
 const sequelize = require("../config/database");
 const { authenticateToken } = require("../middleware/authMiddleware");
+const { checkPermission } = require("../middleware/checkPermission");
 const Role = require("../Models/Role");
 const Client_Registration = require("../Models/Client_Registration");
 const ClientAnnexASubmission = require("../NewModels/ClientAnnexASubmission");
@@ -15,6 +16,14 @@ const {
   normalizeClausePart,
   syncIndoThaiClauses,
 } = require("../services/customClauseWorkflow");
+const {
+  loadScope,
+  allowsAirport,
+  allowsSubmission,
+  submissionScopeWhere,
+  submissionAirportId,
+} = require("../services/airportScope");
+const ClientAirport = require("../Models/Client_Airports");
 
 /**
  * Admin-sent SGHA round trip.
@@ -36,6 +45,7 @@ async function resolveActor(req, res, next) {
       id: Number(req.user.id),
       name: req.body?.actor_name || (isClient ? "Client" : "IndoThai"),
     };
+    req.scope = await loadScope(req.user.id, roleId);
     return next();
   } catch (error) {
     return res.status(500).json({ message: error.message });
@@ -94,6 +104,10 @@ async function loadSubmission(req, res, { allowClientSubmitted = false } = {}) {
     res.status(404).json({ message: "SGHA not found" });
     return null;
   }
+  if (!req.actor.isClient && !allowsSubmission(req.scope, row)) {
+    res.status(404).json({ message: "SGHA not found" });
+    return null;
+  }
   return row;
 }
 
@@ -130,7 +144,20 @@ function parseVariable(value) {
 /** Client accounts IndoThai can prepare an SGHA for. */
 router.get("/clients", employeeOnly, async (req, res) => {
   try {
+    const where = {};
+    if (req.scope && !req.scope.unrestricted) {
+      const links = req.scope.airportIds.length
+        ? await ClientAirport.findAll({
+            where: { airport_id: req.scope.airportIds },
+            attributes: ["client_registration_id"],
+            raw: true,
+          })
+        : [];
+      const ids = [...new Set(links.map((row) => row.client_registration_id))];
+      where.client_registration_id = ids.length ? ids : [0];
+    }
     const rows = await Client_Registration.findAll({
+      where,
       attributes: [
         "client_registration_id",
         "name",
@@ -168,8 +195,9 @@ router.get("/list", async (req, res) => {
     } else if (req.query.scope === "all") {
       where.workflow_status = { [Op.or]: [{ [Op.in]: STATUSES }, { [Op.is]: null }] };
     }
+    const scopeWhere = !req.actor.isClient ? submissionScopeWhere(req.scope) : null;
     const rows = await ClientAnnexASubmission.findAll({
-      where,
+      where: scopeWhere ? { [Op.and]: [where, scopeWhere] } : where,
       attributes: [
         "submission_id",
         "client_registration_id",
@@ -255,7 +283,7 @@ router.get("/:id", async (req, res) => {
  * Create (or re-send recalled drafts of) one SGHA per airport and send them to the client.
  * Body: { client_registration_id, agreement_year, note, review_by, airports: [{ submission_id?, checkbox_selections, form_details, aircraft_options }] }
  */
-router.post("/send", employeeOnly, async (req, res) => {
+router.post("/send", employeeOnly, checkPermission("add", "SUBMISSIONS_INBOX"), async (req, res) => {
   const { client_registration_id, agreement_year, note, review_by, airports } = req.body || {};
   const clientId = parseInt(client_registration_id, 10);
   if (!Number.isFinite(clientId) || clientId <= 0) {
@@ -266,6 +294,9 @@ router.post("/send", employeeOnly, async (req, res) => {
   }
   if (airports.some((a) => !a?.checkbox_selections || typeof a.checkbox_selections !== "object")) {
     return res.status(400).json({ message: "Every airport needs its Annex A selections" });
+  }
+  if (airports.some((a) => !allowsAirport(req.scope, submissionAirportId(a.form_details)))) {
+    return res.status(403).json({ message: "This airport is outside your access." });
   }
   const client = await Client_Registration.findByPk(clientId);
   if (!client) return res.status(404).json({ message: "Client not found" });
@@ -350,7 +381,7 @@ router.post("/send", employeeOnly, async (req, res) => {
  * Body: same as /send plus batch_id from an earlier save. Airports dropped from
  * the batch since the last save are removed if they were never sent.
  */
-router.post("/draft", employeeOnly, async (req, res) => {
+router.post("/draft", employeeOnly, checkPermission("add", "SUBMISSIONS_INBOX"), async (req, res) => {
   const { client_registration_id, agreement_year, note, review_by, airports, batch_id, position } =
     req.body || {};
   const clientId = parseInt(client_registration_id, 10);
@@ -359,6 +390,9 @@ router.post("/draft", employeeOnly, async (req, res) => {
   }
   if (!Array.isArray(airports) || !airports.length) {
     return res.status(400).json({ message: "Add at least one airport" });
+  }
+  if (airports.some((a) => !allowsAirport(req.scope, submissionAirportId(a.form_details)))) {
+    return res.status(403).json({ message: "This airport is outside your access." });
   }
   const client = await Client_Registration.findByPk(clientId);
   if (!client) return res.status(404).json({ message: "Client not found" });
@@ -450,7 +484,7 @@ router.post("/draft", employeeOnly, async (req, res) => {
 });
 
 /** Discard a draft that was never sent to the client. */
-router.delete("/:id", employeeOnly, async (req, res) => {
+router.delete("/:id", employeeOnly, checkPermission("delete", "SUBMISSIONS_INBOX"), async (req, res) => {
   const transaction = await sequelize.transaction();
   try {
     const row = await loadSubmission(req, res);
@@ -504,7 +538,7 @@ router.post("/:id/progress", clientOnly, async (req, res) => {
   }
 });
 
-router.post("/:id/recall", employeeOnly, async (req, res) => {
+router.post("/:id/recall", employeeOnly, checkPermission("edit", "SUBMISSIONS_INBOX"), async (req, res) => {
   try {
     const row = await loadSubmission(req, res);
     if (!row || !requireStatus(row, res, ["Sent", "Reviewing", "ChangesSubmitted", "Returned"])) {
@@ -592,7 +626,7 @@ router.post("/:id/submit", clientOnly, async (req, res) => {
   }
 });
 
-router.post("/:id/accept", employeeOnly, async (req, res) => {
+router.post("/:id/accept", employeeOnly, checkPermission("edit", "SUBMISSIONS_INBOX"), async (req, res) => {
   try {
     const row = await loadSubmission(req, res);
     if (!row || !requireStatus(row, res, ["ChangesSubmitted"])) return undefined;
@@ -627,7 +661,7 @@ router.post("/:id/accept", employeeOnly, async (req, res) => {
   }
 });
 
-router.post("/:id/return", employeeOnly, async (req, res) => {
+router.post("/:id/return", employeeOnly, checkPermission("edit", "SUBMISSIONS_INBOX"), async (req, res) => {
   try {
     const row = await loadSubmission(req, res);
     if (!row || !requireStatus(row, res, ["ChangesSubmitted"])) return undefined;
@@ -647,7 +681,7 @@ router.post("/:id/return", employeeOnly, async (req, res) => {
 /* ------------------------- Custom clauses ------------------------- */
 
 /** Add an IndoThai-authored custom clause after the SGHA exists. */
-router.post("/:id/custom-clauses", employeeOnly, async (req, res) => {
+router.post("/:id/custom-clauses", employeeOnly, checkPermission("edit", "SUBMISSIONS_INBOX"), async (req, res) => {
   try {
     const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;
@@ -855,7 +889,7 @@ router.patch("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => 
 });
 
 /** Soft-delete a custom clause added by mistake. */
-router.delete("/:id/custom-clauses/:clauseId", employeeOnly, async (req, res) => {
+router.delete("/:id/custom-clauses/:clauseId", employeeOnly, checkPermission("edit", "SUBMISSIONS_INBOX"), async (req, res) => {
   try {
     const row = await loadSubmission(req, res, { allowClientSubmitted: true });
     if (!row) return undefined;

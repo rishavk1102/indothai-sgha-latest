@@ -182,7 +182,7 @@ router.put('/editpage/:page_id', authenticateToken, async (req, res) => {
 
 
 // Bulk add or update permissions for a role on multiple pages
-router.post('/add_permissions_bulk', authenticateToken, async (req, res) => {
+router.post('/add_permissions_bulk', authenticateToken, checkPermission('edit', 'PEOPLE_ROLES'), async (req, res) => {
     const { role_id, permissions } = req.body;
 
     if (!Array.isArray(permissions) || !role_id) {
@@ -338,7 +338,7 @@ router.get('/allroles', authenticateToken, async (req, res) => {
 
 
 // Create a new role
-router.post('/add-role', authenticateToken, async (req, res) => {
+router.post('/add-role', authenticateToken, checkPermission('add', 'PEOPLE_ROLES'), async (req, res) => {
     const { role_name, role_description } = req.body;
 
     let transaction;
@@ -400,6 +400,31 @@ router.get('/allpages', authenticateToken, async (req, res) => {
     }
 });
 
+
+router.get('/my-permissions', authenticateToken, async (req, res) => {
+    const roleId = req.user?.Role_id || req.user?.role_id;
+    if (!roleId) {
+        return res.status(403).json({ message: 'Access denied: missing role' });
+    }
+
+    try {
+        const permissions = await Permission.findAll({
+            where: { role_id: roleId },
+            include: [{ model: Page, attributes: ['name'] }],
+        });
+
+        res.status(200).json(permissions.map((permission) => ({
+            page_name: permission.Page?.name || null,
+            can_view: Boolean(permission.can_view),
+            can_add: Boolean(permission.can_add),
+            can_edit: Boolean(permission.can_edit),
+            can_delete: Boolean(permission.can_delete),
+        })).filter((permission) => permission.page_name));
+    } catch (error) {
+        console.error('Error fetching current permissions:', error);
+        res.status(500).json({ message: 'Internal server error.' });
+    }
+});
 
 // GET /api/permissions/:role_id - Fetch permissions for a specific role
 router.get('/permissions/:role_id', authenticateToken, async (req, res) => {

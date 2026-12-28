@@ -5,6 +5,7 @@ import { Dialog } from "primereact/dialog";
 import { IoChevronBackOutline } from "react-icons/io5";
 import { Link, useNavigate } from "react-router-dom";
 import { EMPLOYEE_HOME, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../utils/employeeWorkspace";
+import { useAuth } from "../context/AuthContext";
 
 export function EmployeeBreadcrumbs({
   backTo = EMPLOYEE_HOME,
@@ -48,8 +49,11 @@ export function EmployeePageHeader({
   primaryLabel,
   primaryIcon = "pi pi-plus",
   onPrimary,
+  permissionPage,
   extra,
 }) {
+  const { can } = useAuth();
+  const allowPrimary = !permissionPage || can(permissionPage, "add");
   return (
     <div className="employee-page-header">
       <div>
@@ -59,7 +63,7 @@ export function EmployeePageHeader({
       </div>
       <div className="employee-page-header__actions">
         {extra}
-        {primaryLabel && onPrimary ? (
+        {allowPrimary && primaryLabel && onPrimary ? (
           <Button
             label={primaryLabel}
             icon={primaryIcon}

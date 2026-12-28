@@ -21,7 +21,7 @@ import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES } from "../..
 import { PAGE_PERMISSION_NAMES } from "../../utils/employeeWorkspace";
 
 const AircraftCategory = () => {
-    const { role, roleId } = useAuth(); // Get roleId from the context
+    const { role, roleId, can } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.networkAircraftCategories;
     const socket = getSocket();
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -170,6 +170,7 @@ const AircraftCategory = () => {
                 subtitle="Groupings such as narrow-body and wide-body used to organise aircraft."
                 items={[{ label: "Aircraft categories" }]}
                 primaryLabel="Add category"
+                permissionPage={PAGE_NAME}
                 onPrimary={() => setVisible(true)}
             />
             <EmployeeRelatedLinks
@@ -244,6 +245,7 @@ const AircraftCategory = () => {
                                                     </div>
                                                 </td>
                                                 <td data-label="Action">
+                                                    {can(PAGE_NAME, "edit") ? (
                                                     <Button
                                                         tooltip="Edit"
                                                         icon="pi pi-pencil"
@@ -257,6 +259,8 @@ const AircraftCategory = () => {
                                                             setVisibleEdit(true);
                                                         }}
                                                     />
+                                                    ) : null}
+                                                    {can(PAGE_NAME, "add") ? (
                                                     <Button
                                                         tooltip="Duplicate"
                                                         icon="pi pi-copy"
@@ -267,6 +271,8 @@ const AircraftCategory = () => {
                                                         text
                                                         onClick={() => handleDuplicate(cat.Aircraft_category_id)}
                                                     />
+                                                    ) : null}
+                                                    {can(PAGE_NAME, "delete") ? (
                                                     <Button
                                                         tooltip="Delete"
                                                         icon="pi pi-trash"
@@ -277,6 +283,7 @@ const AircraftCategory = () => {
                                                         text
                                                         onClick={() => handleDeleteAirport(cat.Aircraft_category_id)}
                                                     />
+                                                    ) : null}
                                                 </td>
                                             </tr>
                                         ))}

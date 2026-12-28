@@ -8,6 +8,7 @@ const Aircraft = require("../../Models/Aircraft");
 const AircraftCategory = require('../../Models/AircraftCategory');
 const CompanyAircraft = require('../../NewModels/CompanyAircraft');
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, airportWhere, allowsAirport } = require("../../services/airportScope");
 
 
 module.exports = (io, socket) => {
@@ -153,6 +154,13 @@ module.exports = (io, socket) => {
       if (business_id) {
         whereClause.business_id = business_id;
       }
+
+      const scope = await requireSocketScope(socket, 'view-company-aircrafts-error');
+      if (!scope) return;
+      if (airport_id && !allowsAirport(scope, airport_id)) {
+        return socket.emit('view-company-aircrafts-success', []);
+      }
+      Object.assign(whereClause, airportWhere(scope, 'airport_id'));
 
       // 🔗 Filter by airport
       if (airport_id) {

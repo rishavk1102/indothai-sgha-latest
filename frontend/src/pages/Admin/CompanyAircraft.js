@@ -25,7 +25,7 @@ import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISS
 const CompanyAircraft = () => {
     const [visibleRight, setVisibleRight] = useState(false);
     const navigate = useNavigate();
-    const { role, roleId, userId } = useAuth(); // Get roleId from the context
+    const { role, roleId, userId, can } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.networkAircraftOptions;
     const socket = getSocket();
     const [sortOrder, setSortOrder] = useState('ASC');
@@ -248,6 +248,7 @@ const CompanyAircraft = () => {
                 subtitle="Aircraft types offered to clients when they pick aircraft in Annex B."
                 items={[{ label: "Aircraft options" }]}
                 primaryLabel="Add aircraft"
+                permissionPage={PAGE_NAME}
                 onPrimary={() => setVisibleRight(true)}
             />
             <EmployeeRelatedLinks
@@ -374,6 +375,7 @@ const CompanyAircraft = () => {
                                                 <td>₹ {aircraft.Price_per_Limit_inr}</td>
                                                 <td>$ {aircraft.Price_per_Limit_usd}</td>
                                                 <td data-label="Action">
+                                                    {can(PAGE_NAME, "edit") ? (
                                                     <Button
                                                         tooltip="Edit"
                                                         icon="pi pi-pencil"
@@ -387,6 +389,8 @@ const CompanyAircraft = () => {
                                                             setVisibleRight2(true);            // Open the sidebar
                                                         }}
                                                     />
+                                                    ) : null}
+                                                    {can(PAGE_NAME, "delete") ? (
                                                     <Button
                                                         tooltip="Delete"
                                                         icon="pi pi-trash"
@@ -397,6 +401,7 @@ const CompanyAircraft = () => {
                                                         text
                                                         onClick={() => handleDeleteAircraft(aircraft.aircraft_id)} // ✅ Pass the airport ID
                                                     />
+                                                    ) : null}
 
 
                                                 </td>

@@ -5,6 +5,7 @@ const Airport = require("../../Models/Airport");
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
 const Client = require("../../Models/Client");
 const User = require("../../Models/User");
+const { requireSocketScope, airportWhere } = require("../../services/airportScope");
 
 module.exports = (io, socket) => {
 
@@ -16,6 +17,9 @@ module.exports = (io, socket) => {
         }
 
         try {
+            const scope = await requireSocketScope(socket, 'view-businesses-error');
+            if (!scope) return;
+            const airportFilter = airportWhere(scope, 'airport_id');
             const businesses = await Business.findAll({
                 where: searchTerm
                     ? {
@@ -32,10 +36,14 @@ module.exports = (io, socket) => {
                     {
                         model: Airport,
                         as: 'airports',
+                        where: Object.keys(airportFilter).length ? airportFilter : undefined,
+                        required: Object.keys(airportFilter).length > 0,
                     },
                     {
                         model: Client,
                         as: 'clients',
+                        where: Object.keys(airportFilter).length ? airportFilter : undefined,
+                        required: false,
                     },
                 ],
                 order: [['business_id', sortOrder]],
@@ -67,28 +75,34 @@ module.exports = (io, socket) => {
         }
 
         try {
-            if (!user_id) {
-                return socket.emit('fetch-businesses-error', {
-                    message: 'Missing user ID.',
-                });
-            }
+            const scope = await requireSocketScope(socket, 'fetch-businesses-error');
+            if (!scope) return;
 
-            const user = await User.findByPk(user_id, {
-                include: {
-                    model: Business,
-                    as: 'businesses',
-                    attributes: ['business_id', 'name'],
-                    through: { attributes: [] } // exclude join table
-                }
+            const airportFilter = airportWhere(scope, 'airport_id');
+            const businesses = await Business.findAll({
+                attributes: ['business_id', 'name'],
+                include: Object.keys(airportFilter).length
+                    ? [{
+                        model: Airport,
+                        as: 'airports',
+                        attributes: [],
+                        where: airportFilter,
+                        required: true,
+                    }]
+                    : [],
+                order: [['name', 'ASC']],
             });
 
-            if (!user || !user.businesses || user.businesses.length === 0) {
+            if (!businesses.length) {
                 return socket.emit('fetch-businesses-error', {
                     message: 'No associated businesses found.',
                 });
             }
 
-            socket.emit('fetch-businesses-success', user.businesses);
+            socket.emit('fetch-businesses-success', businesses.map((row) => ({
+                business_id: row.business_id,
+                name: row.name,
+            })));
         } catch (err) {
             console.error('❌ Failed to fetch businesses:', err);
             socket.emit('fetch-businesses-error', {

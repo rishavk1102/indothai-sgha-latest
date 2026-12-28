@@ -20,7 +20,7 @@ import { useAuth } from "../../context/AuthContext.js";
 import EditClient from "../../components/EditClient.js";
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Clients = () => {
-  const { role, roleId, userId } = useAuth(); // Get roleId from the context
+  const { role, roleId, userId, can } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.clientsManage;
   const [visibleRight, setVisibleRight] = useState(false);
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -226,8 +226,10 @@ const Clients = () => {
         subtitle="Airline clients, their contacts, and the airports they operate from."
         items={[{ label: "Clients" }]}
         primaryLabel="Add client"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setVisibleRight(true)}
         extra={
+          can(PAGE_NAME, "add") ? (
           <Button
             label="Upload CSV"
             icon="pi pi-file-excel"
@@ -235,6 +237,7 @@ const Clients = () => {
             onClick={() => setVisible(true)}
             outlined
           />
+          ) : null
         }
       />
       <EmployeeRelatedLinks
@@ -336,6 +339,7 @@ const Clients = () => {
                       </td>
 
                       <td className="text-center">
+                        {can(PAGE_NAME, "edit") ? (
                         <Button
                           tooltip="Edit"
                           icon="pi pi-pencil"
@@ -349,6 +353,8 @@ const Clients = () => {
                             setVisibleRight2(true);            // Open the sidebar
                           }}
                         />
+                        ) : null}
+                        {can(PAGE_NAME, "add") ? (
                         <Button
                           tooltip="Duplicate"
                           icon="pi pi-copy"
@@ -359,6 +365,8 @@ const Clients = () => {
                           text
                           onClick={() => handleDuplicate(client.client_id)}
                         />
+                        ) : null}
+                        {can(PAGE_NAME, "delete") ? (
                         <Button
                           tooltip="Delete"
                           icon="pi pi-trash"
@@ -369,6 +377,7 @@ const Clients = () => {
                           text
                           onClick={() => handleDelete(client.client_id)}
                         />
+                        ) : null}
                       </td>
                     </tr>
                   ))}

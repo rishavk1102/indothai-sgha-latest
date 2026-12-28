@@ -5,6 +5,7 @@ const Additional_charges = require('../Models/Additional_charges');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 
 // ➕ Add Additional Charge
@@ -13,6 +14,8 @@ router.post('/add_additional_charge/:page_name', authenticateToken, checkPermiss
   let transaction;
 
   try {
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, Airport_id)) return;
     transaction = await sequelize.transaction();
 
     const newCharge = await Additional_charges.create({
@@ -51,6 +54,11 @@ router.put('/edit_additional_charge/:Additional_charges_id/:page_name', authenti
 
     const charge = await Additional_charges.findByPk(Additional_charges_id, { transaction });
     if (!charge) return res.status(404).json({ message: 'Additional charge not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, charge.Airport_id) || rejectAirport(res, scope, Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await charge.update({
       Business_id,
@@ -87,6 +95,11 @@ router.delete('/delete_additional_charge/:charge_id/:page_name', authenticateTok
 
     const charge = await Additional_charges.findByPk(charge_id, { transaction });
     if (!charge) return res.status(404).json({ message: 'Additional charge not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, charge.Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     await charge.destroy({ transaction });
     await transaction.commit();
@@ -115,6 +128,11 @@ router.post('/duplicate_additional_charge/:charge_id/:page_name', authenticateTo
 
     const original = await Additional_charges.findByPk(charge_id, { transaction });
     if (!original) return res.status(404).json({ message: 'Original additional charge not found' });
+    const scope = await scopeFromRequest(req);
+    if (rejectAirport(res, scope, original.Airport_id)) {
+      await transaction.rollback();
+      return;
+    }
 
     const duplicate = await Additional_charges.create({
       Business_id: original.Business_id,

@@ -25,7 +25,7 @@ const Airlines = () => {
   const [visibleRight, setVisibleRight] = useState(false);
   const navigate = useNavigate();
 
-  const { role, roleId, userId } = useAuth(); // Get roleId from the context
+  const { role, roleId, userId, can } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkAirlines;
   const socket = getSocket();
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -245,6 +245,7 @@ const Airlines = () => {
         subtitle="Airlines served at each airport and handling company."
         items={[{ label: "Airlines" }]}
         primaryLabel="Add airline"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setVisibleRight(true)}
       />
       <EmployeeRelatedLinks
@@ -357,6 +358,7 @@ const Airlines = () => {
                         <td><Link to="#">{airline.airport?.iata || '-'}</Link></td>
                         <td><Link to={`/dashboard/aircraft-types/${airline.airline_id}`}>View Aircraft Types</Link></td>
                         <td data-label="Action">
+                          {can(PAGE_NAME, "edit") ? (
                           <Button
                             tooltip="Edit"
                             icon="pi pi-pencil"
@@ -370,6 +372,8 @@ const Airlines = () => {
                               setVisibleRight2(true);            // Open the sidebar
                             }}
                           />
+                          ) : null}
+                          {can(PAGE_NAME, "add") ? (
                           <Button
                             tooltip="Duplicate"
                             icon="pi pi-copy"
@@ -380,6 +384,7 @@ const Airlines = () => {
                             text
                             onClick={() => handleDuplicate(airline.airline_id)}
                           />
+                          ) : null}
                           <Button
                             tooltip="View aircraft types"
                             icon="pi pi-eye"
@@ -390,6 +395,7 @@ const Airlines = () => {
                             text
                             onClick={() => navigate(`/dashboard/aircraft-types/${airline.airline_id}`)}
                           />
+                          {can(PAGE_NAME, "delete") ? (
                           <Button
                             tooltip="Delete"
                             icon="pi pi-trash"
@@ -400,6 +406,7 @@ const Airlines = () => {
                             text
                             onClick={() => handleDeleteAirport(airline.airline_id)} // ✅ Pass the airport ID
                           />
+                          ) : null}
 
 
                         </td>

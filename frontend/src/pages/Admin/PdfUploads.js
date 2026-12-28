@@ -794,7 +794,7 @@ const ADDITIONAL_CHARGES_PAGE_NAME = PAGE_PERMISSION_NAMES.pricingAdditional;
 const PdfUploads = () => {
   const navigate = useNavigate();
   const socket = getSocket();
-  const { roleId, userId } = useAuth();
+  const { roleId, userId, can } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -1871,12 +1871,14 @@ const PdfUploads = () => {
           </Breadcrumb>
         </Col>
         <Col md={12} lg={6} className="d-flex justify-content-end align-items-center">
+          {can(PAGE_NAME, "add") ? (
           <Button
             label="Create template from PDF"
             icon="pi pi-file-pdf"
             onClick={() => setPdfDialogVisible(true)}
             className="p-button-warning"
           />
+          ) : null}
         </Col>
       </Row>
       <Row>
@@ -2018,6 +2020,7 @@ const PdfUploads = () => {
                         tooltip={inProgress ? "Process in progress – wait for completion" : null}
                         onClick={handleOpenInEditor}
                       />
+                      {can(SAVE_PAGE_NAME, "add") || can(SAVE_PAGE_NAME, "edit") ? (
                       <Button
                         label="Save as template"
                         icon="pi pi-save"
@@ -2028,6 +2031,8 @@ const PdfUploads = () => {
                         tooltip={inProgress ? "Process in progress – wait for completion" : null}
                         onClick={handleSaveAsTemplate}
                       />
+                      ) : null}
+                      {can(ADDITIONAL_CHARGES_PAGE_NAME, "add") ? (
                       <Button
                         label="Save to Additional Charges"
                         icon="pi pi-list"
@@ -2038,6 +2043,7 @@ const PdfUploads = () => {
                         tooltip={inProgress ? "Process in progress – wait for completion" : "Extract and save charges to Additional Charges page"}
                         onClick={openSaveToChargesDialog}
                       />
+                      ) : null}
                     </>
                   );
                 })()}

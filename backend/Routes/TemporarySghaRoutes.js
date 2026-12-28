@@ -19,6 +19,7 @@ const Business = require('../Models/Business');
 const FlightType = require('../Models/FlightType');
 const Category = require('../Models/Category');
 const Client = require('../Models/Client');
+const { scopeFromRequest, allowsAirport } = require('../services/airportScope');
 
 
 // Add Multiple Temporary SGHAs
@@ -30,11 +31,17 @@ router.post('/add_multiple_temporary_sgha/:page_name', authenticateToken, checkP
 
         const { sghas } = req.body; // Expecting an array of SGHA objects
         if (!Array.isArray(sghas) || sghas.length === 0) {
+            await transaction.rollback();
             return res.status(400).json({ message: "At least one SGHA is required" });
         }
 
         const createdSghas = [];
         const clientCache = new Map(); // to avoid duplicate client creation in this batch
+        const scope = await scopeFromRequest(req);
+        if (sghas.some((sgha) => !allowsAirport(scope, sgha.airport_id || sgha.clientData?.airport_id))) {
+            await transaction.rollback();
+            return res.status(403).json({ message: 'This airport is outside your access.' });
+        }
 
         for (const sgha of sghas) {
             const {

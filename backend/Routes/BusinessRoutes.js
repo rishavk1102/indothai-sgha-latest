@@ -8,9 +8,18 @@ const Client = require('../Models/Client');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler'); // adjust the path as needed
+const { scopeFromRequest } = require('../services/airportScope');
+
+async function denyScopedHeadquartersWrite(req, res) {
+    const scope = await scopeFromRequest(req);
+    if (scope.unrestricted && !scope.isClient) return false;
+    res.status(403).json({ message: 'Only Super Admin and Admin can change headquarters.' });
+    return true;
+}
 
 // Add Business
 router.post('/add_business/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
+    if (await denyScopedHeadquartersWrite(req, res)) return;
     const {
         name,
         contact_person,
@@ -90,6 +99,7 @@ router.post('/add_business/:page_name', authenticateToken, checkPermission('add'
 
 // Edit Business
 router.put('/business/:business_id/:page_name', authenticateToken, checkPermission('edit'), async (req, res) => {
+    if (await denyScopedHeadquartersWrite(req, res)) return;
     const { business_id } = req.params;
     const {
         name,
@@ -174,6 +184,7 @@ router.put('/business/:business_id/:page_name', authenticateToken, checkPermissi
 
 // Duplicate Business
 router.post('/duplicate_business/:business_id/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
+    if (await denyScopedHeadquartersWrite(req, res)) return;
     const { business_id} = req.params;
 
     let transaction;

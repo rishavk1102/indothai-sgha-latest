@@ -8,10 +8,16 @@ import { InputTextarea } from "primereact/inputtextarea";
 import { Checkbox } from "primereact/checkbox";
 import api from '../api/axios';
 import GifLoder from '../interfaces/GifLoder';
+import { isActivePermissionPage } from '../utils/permissionPages';
+import { useAuth } from '../context/AuthContext';
+import { PAGE_PERMISSION_NAMES } from '../utils/employeeWorkspace';
 
-const Permissions = ({ onClose }) => {
+const Permissions = ({ onClose, initialRole = null }) => {
+  const { can } = useAuth();
+  const canAddRole = can(PAGE_PERMISSION_NAMES.peopleRoles, "add");
+  const canEditRole = can(PAGE_PERMISSION_NAMES.peopleRoles, "edit");
   const [value, setValue] = useState('');
-  const [selectedRole, setSelectedRole] = useState(null);
+  const [selectedRole, setSelectedRole] = useState(initialRole);
   const [roles, setRoles] = useState([]);
   const [pages, setPages] = useState([]);
   const [showInput, setShowInput] = useState(false);
@@ -27,6 +33,12 @@ const Permissions = ({ onClose }) => {
     fetchRoles();
     fetchPages();
   }, []);
+
+  useEffect(() => {
+    if (!initialRole || !roles.length) return;
+    const match = roles.find((role) => role.Role_id === initialRole.Role_id);
+    if (match) setSelectedRole(match);
+  }, [initialRole, roles]);
 
   useEffect(() => {
     if (selectedRole) {
@@ -50,7 +62,7 @@ const Permissions = ({ onClose }) => {
     setLoading(true);
     try {
       const res = await api.get(`/roles/allpages`);
-      setPages(res.data);
+      setPages((res.data || []).filter((page) => isActivePermissionPage(page.name)));
     } catch (error) {
       console.error("Error fetching pages:", error);
     } finally {
@@ -114,13 +126,17 @@ const Permissions = ({ onClose }) => {
   const handlePermissionSave = async () => {
     if (!selectedRole) return;
 
-    const payload = Object.entries(permissions).map(([page_id, perm]) => ({
-      page_id: Number(page_id),
-      can_view: perm.can_view || false,
-      can_add: perm.can_add || false,
-      can_edit: perm.can_edit || false,
-      can_delete: perm.can_delete || false
-    }));
+    const visiblePageIds = new Set(pages.map((page) => page.page_id));
+    const payload = pages.map((page) => {
+      const perm = permissions[page.page_id] || {};
+      return {
+        page_id: page.page_id,
+        can_view: perm.can_view || false,
+        can_add: perm.can_add || false,
+        can_edit: perm.can_edit || false,
+        can_delete: perm.can_delete || false,
+      };
+    }).filter((perm) => visiblePageIds.has(perm.page_id));
 
     setLoading(true);
     try {
@@ -146,6 +162,7 @@ const Permissions = ({ onClose }) => {
     <>
       <div className="py-3 mb-4 d-flex justify-content-between align-items-center border-bottom bg-white sticky-top">
         <h6 className="text-black">Roles & Permissions</h6>
+        {canEditRole ? (
         <Button
           label="Save Permissions"
           severity="success"
@@ -153,10 +170,12 @@ const Permissions = ({ onClose }) => {
           style={{ fontSize: "14px" }}
           onClick={handlePermissionSave}
         />
+        ) : null}
       </div>
       <div className="mb-3 permisionsDiv position-relative">
         <label className="d-flex align-items-center justify-content-between">
           Select Role
+          {canAddRole ? (
           <Button
             icon="pi pi-plus"
             severity="danger"
@@ -167,16 +186,17 @@ const Permissions = ({ onClose }) => {
             tooltipOptions={{ position: "left" }}
             onClick={() => setShowInput(true)}
           />
+          ) : null}
         </label>
 
         <Dropdown
           value={selectedRole}
           onChange={(e) => {
-            console.log('Selected Role:', e.value);
             setSelectedRole(e.value);
           }}
           options={roles}
           optionLabel="role_name"
+          dataKey="Role_id"
           placeholder="Select Role"
           className="w-100"
         />
@@ -226,10 +246,10 @@ const Permissions = ({ onClose }) => {
           <thead>
             <tr className="table-warning">
               <th>Page Name</th>
-              <th style={{ width: '50px' }} className="text-center">Add</th>
-              <th style={{ width: '50px' }} className="text-center">Edit</th>
-              <th style={{ width: '50px' }} className="text-center">View</th>
-              <th style={{ width: '50px' }} className="text-center">Delete</th>
+              <th style={{ width: '70px' }} className="text-center">View</th>
+              <th style={{ width: '70px' }} className="text-center">Add</th>
+              <th style={{ width: '70px' }} className="text-center">Edit</th>
+              <th style={{ width: '70px' }} className="text-center">Delete</th>
             </tr>
           </thead>
           <tbody>
@@ -238,26 +258,30 @@ const Permissions = ({ onClose }) => {
                 <td>{page.name}</td>
                 <td className="text-center">
                   <Checkbox
+                    onChange={() => handleToggle(page.page_id, "can_view")}
+                    checked={permissions[page.page_id]?.can_view || false}
+                    disabled={!canEditRole}
+                  />
+                </td>
+                <td className="text-center">
+                  <Checkbox
                     onChange={() => handleToggle(page.page_id, "can_add")}
                     checked={permissions[page.page_id]?.can_add || false}
+                    disabled={!canEditRole}
                   />
                 </td>
                 <td className="text-center">
                   <Checkbox
                     onChange={() => handleToggle(page.page_id, "can_edit")}
                     checked={permissions[page.page_id]?.can_edit || false}
-                  />
-                </td>
-                <td className="text-center">
-                  <Checkbox
-                    onChange={() => handleToggle(page.page_id, "can_view")}
-                    checked={permissions[page.page_id]?.can_view || false}
+                    disabled={!canEditRole}
                   />
                 </td>
                 <td className="text-center">
                   <Checkbox
                     onChange={() => handleToggle(page.page_id, "can_delete")}
                     checked={permissions[page.page_id]?.can_delete || false}
+                    disabled={!canEditRole}
                   />
                 </td>
               </tr>

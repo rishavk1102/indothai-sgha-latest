@@ -26,7 +26,7 @@ import {
   WORKFLOW_SEVERITY,
 } from "../../utils/sghaWorkflow";
 import SghaChangeBadge, { sghaChangeStyle } from "../../components/SghaChangeBadge";
-import { EmployeePageHeader } from "../../components/EmployeePageChrome";
+import { EmployeePageHeader, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 import { generateSubmissionPDF } from "../../utils/generateSubmissionPDF";
 import SubmissionCommentThread from "../../components/SubmissionCommentThread";
 
@@ -192,7 +192,8 @@ const annexASectionNumber = (clauseKey) => {
 };
 
 const CustomClauses = ({ submissionId, onChanged }) => {
-  const { userId, username } = useAuth();
+  const { userId, username, can } = useAuth();
+  const PAGE_NAME = PAGE_PERMISSION_NAMES.submissionsInbox;
   const [clauses, setClauses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [drafts, setDrafts] = useState({});
@@ -418,6 +419,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
     <div className="mb-3">
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <h6 className="mb-0">Custom clauses</h6>
+        {can(PAGE_NAME, "edit") ? (
         <Button
           label="Add clause"
           icon="pi pi-plus"
@@ -427,6 +429,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
           disabled={anySaving}
           onClick={openAdd}
         />
+        ) : null}
       </div>
       {error && <div className="alert alert-danger py-2">{error}</div>}
       {loading ? (
@@ -476,7 +479,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                   )}
                 </div>
                 <div className="d-flex flex-wrap gap-1 align-items-center justify-content-end">
-                  {editable && (
+                  {editable && can(PAGE_NAME, "edit") && (
                     <Button
                       icon="pi pi-pencil"
                       label="Edit"
@@ -486,6 +489,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                       onClick={() => startEdit(clause)}
                     />
                   )}
+                  {can(PAGE_NAME, "edit") ? (
                   <Button
                     icon="pi pi-trash"
                     label="Delete"
@@ -495,6 +499,7 @@ const CustomClauses = ({ submissionId, onChanged }) => {
                     disabled={anySaving}
                     onClick={() => setDeleteTarget(clause)}
                   />
+                  ) : null}
                 </div>
               </div>
 
@@ -785,6 +790,8 @@ const CommentsTab = ({ active, submissionId, highlightCommentId }) => {
 const SghaRoundTrip = () => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { can } = useAuth();
+  const PAGE_NAME = PAGE_PERMISSION_NAMES.submissionsInbox;
   const [rows, setRows] = useState([]);
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1038,7 +1045,7 @@ const SghaRoundTrip = () => {
     const status = row.workflow_status;
     if (status === "Draft") {
       if (row.workflow?.sent_at) {
-        return (
+        return can(PAGE_NAME, "edit") ? (
           <Button
             label="Edit and resend"
             size="small"
@@ -1046,10 +1053,11 @@ const SghaRoundTrip = () => {
             loading={busy}
             onClick={() => editDraft(row)}
           />
-        );
+        ) : null;
       }
       return (
         <div className="d-inline-flex flex-nowrap align-items-center gap-2">
+          {can(PAGE_NAME, "edit") ? (
           <Button
             icon="pi pi-pencil"
             size="small"
@@ -1060,6 +1068,8 @@ const SghaRoundTrip = () => {
             loading={busy}
             onClick={() => editDraft(row)}
           />
+          ) : null}
+          {can(PAGE_NAME, "delete") ? (
           <Button
             icon="pi pi-trash"
             size="small"
@@ -1071,11 +1081,12 @@ const SghaRoundTrip = () => {
             disabled={busy}
             onClick={() => setDiscardTarget(row)}
           />
+          ) : null}
         </div>
       );
     }
     if (status === "Sent" || status === "Reviewing") {
-      return (
+      return can(PAGE_NAME, "edit") ? (
         <Button
           label="Recall"
           size="small"
@@ -1086,7 +1097,7 @@ const SghaRoundTrip = () => {
             run(row, () => workflowApi.recall(row.submission_id), "Recalled. It is back in IndoThai drafts.")
           }
         />
-      );
+      ) : null;
     }
     if (stageOf(row) === "decide") {
       return (
@@ -1166,6 +1177,7 @@ const SghaRoundTrip = () => {
         subtitle="Prepare an SGHA for a client, send it, and review what they change."
         items={[{ label: "SGHA Applications" }]}
         primaryLabel="Create SGHA"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setPickerOpen(true)}
       />
 
@@ -1622,6 +1634,7 @@ const NextStep = ({
   const totals = changeTotals(wf.client_changes);
   const overdue = isOverdue(row);
   const reviewBy = wf.review_by ? ` Review by ${formatDate(wf.review_by)}.` : "";
+  const { can } = useAuth();
   const viewBusy = pdfBusyKey === `view-${row.submission_id}`;
   const downloadBusy = pdfBusyKey === `download-${row.submission_id}`;
   const pdfLocked = pdfBusyKey != null;
@@ -1651,21 +1664,21 @@ const NextStep = ({
   } else if (status === "Draft") {
     tone = "secondary";
     text = "Not sent yet. Open it to finish and send it to the client.";
-    action = (
+    action = can(PAGE_PERMISSION_NAMES.submissionsInbox, "edit") ? (
       <Button label="Edit and resend" icon="pi pi-pencil" size="small" severity="warning" loading={busy} onClick={onEdit} />
-    );
+    ) : null;
   } else if (status === "Sent") {
     tone = overdue ? "danger" : "info";
     text = `Waiting for the client to open it.${reviewBy}${overdue ? " The review date has passed." : ""} You can still add or delete custom clauses below; recall it to change the Annex A/B selections.`;
-    action = (
+    action = can(PAGE_PERMISSION_NAMES.submissionsInbox, "edit") ? (
       <Button label="Recall" icon="pi pi-replay" size="small" outlined severity="secondary" loading={busy} onClick={onRecall} />
-    );
+    ) : null;
   } else if (status === "Reviewing") {
     tone = overdue ? "danger" : "warning";
     text = `The client is reviewing it.${reviewBy}${overdue ? " The review date has passed." : ""} You can still add or delete custom clauses below; recall it to change the Annex A/B selections.`;
-    action = (
+    action = can(PAGE_PERMISSION_NAMES.submissionsInbox, "edit") ? (
       <Button label="Recall" icon="pi pi-replay" size="small" outlined severity="secondary" loading={busy} onClick={onRecall} />
-    );
+    ) : null;
   } else if (status === "ChangesSubmitted") {
     tone = "warning";
     const parts = [];
@@ -1689,7 +1702,7 @@ const NextStep = ({
       <span>{text}</span>
       <div className="d-flex flex-wrap gap-2">
         {action}
-        {status && status !== "Draft" && status !== "Completed" && (
+        {can(PAGE_PERMISSION_NAMES.submissionsInbox, "edit") && status && status !== "Draft" && status !== "Completed" && (
           <Button
             label="Open in full editor"
             icon="pi pi-pencil"
@@ -2109,6 +2122,8 @@ const SghaDetail = ({
   onClausesChanged,
   highlightCommentId = null,
 }) => {
+  const { can } = useAuth();
+  const canEdit = can(PAGE_PERMISSION_NAMES.submissionsInbox, "edit");
   const stage = stageOf(row);
   const isReview = stage === "decide";
   const clientSubmitted = isClientSubmitted(row);
@@ -2224,6 +2239,7 @@ const SghaDetail = ({
               />
             </>
           )}
+          {canEdit ? (
           <div className="d-flex flex-wrap gap-2 justify-content-end">
             {clientSubmitted ? (
               row.status !== "In Progress" && (
@@ -2265,6 +2281,7 @@ const SghaDetail = ({
               }}
             />
           </div>
+          ) : null}
         </div>
       )}
     </div>

@@ -35,8 +35,14 @@ api.interceptors.response.use(
       "/AuthRoutes/refresh-token"
     );
 
+    const deniedMessage = String(error.response?.data?.message || "");
+    const tokenRejected =
+      deniedMessage === "Access token required" ||
+      deniedMessage === "Invalid or expired token";
+
     if (
       error.response?.status === 403 &&
+      tokenRejected &&
       !originalRequest._retry &&
       !isRefreshRequest
     ) {

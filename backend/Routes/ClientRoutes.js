@@ -5,6 +5,7 @@ const Client = require('../Models/Client');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 router.post('/add_client/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
     const {
@@ -14,6 +15,8 @@ router.post('/add_client/:page_name', authenticateToken, checkPermission('add'),
 
     let transaction;
     try {
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, airport_id)) return;
         transaction = await sequelize.transaction();
 
         const newClient = await Client.create({
@@ -51,6 +54,11 @@ router.put('/edit_client/:client_id/:page_name', authenticateToken, checkPermiss
 
         const client = await Client.findByPk(client_id, { transaction });
         if (!client) return res.status(404).json({ message: 'Client not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, client.airport_id) || rejectAirport(res, scope, airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         await client.update({
             business_id, airport_id, name, email, operator, contact_person, phone,
@@ -83,6 +91,11 @@ router.delete('/delete_client/:client_id/:page_name', authenticateToken, checkPe
 
         const client = await Client.findByPk(client_id, { transaction });
         if (!client) return res.status(404).json({ message: 'Client not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, client.airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         await client.destroy({ transaction });
 
@@ -112,6 +125,11 @@ router.post('/duplicate_client/:client_id/:page_name', authenticateToken, checkP
 
         const client = await Client.findByPk(client_id, { transaction });
         if (!client) return res.status(404).json({ message: 'Client not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, client.airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         const duplicated = await Client.create({
             business_id: client.business_id,

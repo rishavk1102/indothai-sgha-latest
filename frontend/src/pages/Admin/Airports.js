@@ -24,7 +24,7 @@ const Airports = () => {
   const [visibleRight, setVisibleRight] = useState(false);
   const navigate = useNavigate();
 
-  const { role, roleId, userId } = useAuth(); // Get roleId from the context
+  const { role, roleId, userId, can } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkAirports;
   const socket = getSocket();
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -218,6 +218,7 @@ const Airports = () => {
         subtitle="Airports IndoThai handles, with their handling company and location."
         items={[{ label: "Airports" }]}
         primaryLabel="Add airport"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setVisibleRight(true)}
       />
       <EmployeeRelatedLinks
@@ -329,6 +330,7 @@ const Airports = () => {
                         </span>
                       </td>
                       <td data-label="Action" className="text-lg-center text-end">
+                        {can(PAGE_NAME, "edit") ? (
                         <Button
                           tooltip="Edit"
                           icon="pi pi-pencil"
@@ -342,6 +344,8 @@ const Airports = () => {
                             setVisibleRight2(true);            // Open the sidebar
                           }}
                         />
+                        ) : null}
+                        {can(PAGE_NAME, "add") ? (
                         <Button
                           tooltip="Duplicate"
                           icon="pi pi-copy"
@@ -352,6 +356,8 @@ const Airports = () => {
                           text
                           onClick={() => handleDuplicate(airport.airport_id)}
                         />
+                        ) : null}
+                        {can(PAGE_NAME, "delete") ? (
                         <Button
                           tooltip="Delete"
                           icon="pi pi-trash"
@@ -362,6 +368,7 @@ const Airports = () => {
                           text
                           onClick={() => handleDeleteAirport(airport.airport_id)} // ✅ Pass the airport ID
                         />
+                        ) : null}
                       </td>
                     </tr>
                   ))}

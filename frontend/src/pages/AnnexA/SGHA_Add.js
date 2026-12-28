@@ -63,7 +63,7 @@ class FieldErrorBoundary extends React.Component {
 const SGHA_Add = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { roleId, role, userId } = useAuth();
+  const { roleId, role, userId, can } = useAuth();
   const socket = getSocket();
   const toastRef = useRef(null);
   const fromPdfUploadKeysRef = useRef(/** @type {Set<string>} */ (new Set()));
@@ -1982,6 +1982,7 @@ const SGHA_Add = () => {
                             outlined
                             onClick={() => setSelected(null)}
                           />
+                          {can(PAGE_NAME, "add") || can(PAGE_NAME, "edit") ? (
                           <Button
                             label="Save"
                             severity="success"
@@ -1991,6 +1992,7 @@ const SGHA_Add = () => {
                             loading={loading}
                             disabled={loading}
                           />
+                          ) : null}
                         </li>
                       </ul>
                     </Col>

@@ -3,6 +3,45 @@ const router = express.Router();
 const ClientAnnexBSubmission = require('../NewModels/ClientAnnexBSubmission');
 const AnnexBSubmissionVariables = require('../NewModels/AnnexBSubmissionVariables');
 const Submission = require('../NewModels/Submission');
+const jwt = require('jsonwebtoken');
+const ClientAnnexASubmission = require('../NewModels/ClientAnnexASubmission');
+const { loadScope, allowsSubmission } = require('../services/airportScope');
+
+router.use((req, res, next) => {
+  const header = req.headers.authorization || '';
+  const bearer = /^Bearer\s+/i.test(header) ? header.replace(/^Bearer\s+/i, '').trim() : '';
+  const token = req.cookies?.accessToken || bearer;
+  if (!token) return next();
+  jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
+    if (err || !user) return next();
+    req.user = user;
+    try {
+      req.scope = await loadScope(user.id, user.Role_id || user.role_id);
+    } catch (scopeError) {
+      return res.status(500).json({ message: 'Could not check airport access' });
+    }
+    return next();
+  });
+});
+
+router.param('annex_b_submission_id', async (req, res, next, annexBId) => {
+  try {
+    if (!req.scope || req.scope.unrestricted || req.scope.isClient) return next();
+    const link = await Submission.findOne({
+      where: { annex_b_submission_id: annexBId },
+      attributes: ['annex_a_submission_id'],
+    });
+    const annexA = link
+      ? await ClientAnnexASubmission.findByPk(link.annex_a_submission_id, { attributes: ['submission_id', 'form_details'] })
+      : null;
+    if (!annexA || !allowsSubmission(req.scope, annexA)) {
+      return res.status(404).json({ message: 'Submission not found' });
+    }
+    return next();
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
 
 /**
  * POST /api/client/annex-b-submission

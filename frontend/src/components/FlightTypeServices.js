@@ -11,7 +11,7 @@ import Spinner from "react-bootstrap/Spinner";
 import EditServicePriceSidebar from "./EditServicePriceSidebar";
 const FlightTypeServices = ({ flightTypeId, business_id, airport_id, page_name }) => {
 
-    const { roleId } = useAuth();
+    const { roleId, can } = useAuth();
     const socket = getSocket();
 
     const navigate = useNavigate();
@@ -178,6 +178,7 @@ const FlightTypeServices = ({ flightTypeId, business_id, airport_id, page_name }
                                                 <td>{service.service}</td>
                                                 <td>{service.price}</td>
                                                 <td>
+                                                    {can(page_name, "edit") ? (
                                                     <Button
                                                         label="Edit Charges"
                                                         severity="help"
@@ -194,6 +195,7 @@ const FlightTypeServices = ({ flightTypeId, business_id, airport_id, page_name }
                                                         setSidebarVisible(true);
                                                     }}
                                                     />
+                                                    ) : null}
                                                 </td>
                                             </tr>
                                         ))

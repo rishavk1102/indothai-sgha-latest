@@ -7,6 +7,7 @@ const FlightType = require("../../Models/FlightType");
 const ServicePrice = require("../../Models/ServicePrice");
 const Category = require("../../Models/Category");
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, allowsAirport } = require("../../services/airportScope");
 
 
 module.exports = (io, socket) => {
@@ -95,6 +96,14 @@ module.exports = (io, socket) => {
                 return socket.emit("view-service-prices-no-content", {
                     status: 204,
                     message: "Missing required identifiers (flight_type_id, business_id, airport_id)."
+                });
+            }
+
+            const scope = await requireSocketScope(socket, "view-service-prices-error");
+            if (!scope) return;
+            if (!allowsAirport(scope, airport_id)) {
+                return socket.emit("view-service-prices-error", {
+                    message: "No service prices found."
                 });
             }
 

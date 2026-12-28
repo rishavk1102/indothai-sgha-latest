@@ -87,7 +87,7 @@ const STATUS_BADGE = {
 };
 
 const Home = () => {
-  const { role, roleId, userId, username } = useAuth(); // Get roleId from the context
+  const { role, roleId, userId, username, can } = useAuth(); // Get roleId from the context
   // IndoThai staff preparing an SGHA for a client reuse this wizard.
   const [flow] = useState(() => activeWorkflowSession(role));
   const isAdminFlow = flow?.mode === "admin";
@@ -196,9 +196,16 @@ const Home = () => {
     return opts;
   })();
 
+  useEffect(() => {
+    if (!can(PAGE_NAME, "add")) {
+      setUnauthorized(true);
+      setLoading(false);
+    }
+  }, [PAGE_NAME, can]);
+
   // ✅ Fetch Airports with Business included
   useEffect(() => {
-    if (!socket) return;
+    if (!socket || !can(PAGE_NAME, "add")) return;
 
     socket.emit("fetch-all-airports", {
       role_id: roleId,
@@ -229,7 +236,7 @@ const Home = () => {
       socket.off("fetch-all-airports-success");
       socket.off("fetch-all-airports-error");
     };
-  }, [socket, roleId, PAGE_NAME]);
+  }, [socket, roleId, PAGE_NAME, can]);
 
   const selectedAirportId = selectedCities[0]?.airport_id;
 

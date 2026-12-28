@@ -16,7 +16,7 @@ import { useAuth } from "../../context/AuthContext";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Categories = () => {
-  const { role, roleId } = useAuth();
+  const { role, roleId, can } = useAuth();
   const PAGE_NAME = PAGE_PERMISSION_NAMES.networkCategories;
   const socket = getSocket();
   const [loading, setLoading] = useState(true);
@@ -211,6 +211,7 @@ const Categories = () => {
         subtitle="Service categories shown to clients and used across pricing."
         items={[{ label: "Categories" }]}
         primaryLabel="Add category"
+        permissionPage={PAGE_NAME}
         onPrimary={() => setVisibleRight(true)}
       />
       <Row>
@@ -272,6 +273,7 @@ const Categories = () => {
                                 text
                                 onClick={toggleExpand}
                               /> */}
+                            {can(PAGE_NAME, "edit") ? (
                             <Button
                               tooltip="Edit"
                               icon="pi pi-pencil"
@@ -281,6 +283,8 @@ const Categories = () => {
                               text
                               onClick={() => openEditSidebar(category)}
                             />
+                            ) : null}
+                            {can(PAGE_NAME, "add") ? (
                             <Button
                               tooltip="Duplicate"
                               icon="pi pi-copy"
@@ -291,6 +295,8 @@ const Categories = () => {
                               text
                               onClick={() => handleDuplicate(category.category_id)}
                             />
+                            ) : null}
+                            {can(PAGE_NAME, "delete") ? (
                             <Button
                               tooltip="Delete"
                               icon="pi pi-trash"
@@ -301,6 +307,7 @@ const Categories = () => {
                               text
                               onClick={() => handleDelete(category.category_id)}
                             />
+                            ) : null}
                           </td>
                         </tr>
                         {expanded && (

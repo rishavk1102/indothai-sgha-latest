@@ -18,7 +18,7 @@ import GifLoder from '../../interfaces/GifLoder';
 import AgreementBodyHtml from '../../components/AgreementBodyHtml';
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 const Section_Template_list = () => {
-    const { roleId } = useAuth(); // Get roleId from the context
+    const { roleId, can } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.templatesSections;
     const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
     const [loading, setLoading] = useState(false);
@@ -224,6 +224,7 @@ const Section_Template_list = () => {
                     onClick={() => handleView(rowData)}
                     tooltip="View"
                 />
+                {can(PAGE_NAME, "edit") ? (
                 <Button
                     icon="pi pi-pencil"
                     severity="warning"
@@ -232,6 +233,8 @@ const Section_Template_list = () => {
                     onClick={() => handleEdit(rowData)}
                     tooltip="Edit"
                 />
+                ) : null}
+                {can(PAGE_NAME, "delete") ? (
                 <CustomConfirmPopup
                     message="Are you sure you want to Delete this Template?"
                     icon="pi pi-exclamation-triangle"
@@ -244,6 +247,7 @@ const Section_Template_list = () => {
                     onConfirm={() => handleAction('delete', rowData.SGHA_T_id)}
                     onReject={() => console.log('Duplicate action canceled')}
                 />
+                ) : null}
             </div>
         );
     };
@@ -295,6 +299,7 @@ const Section_Template_list = () => {
                             backLabel="Templates"
                             items={[{ label: "Section library" }]}
                             primaryLabel="Add section"
+                            permissionPage={PAGE_NAME}
                             onPrimary={() => navigate("/dashboard/add_template")}
                         />
                     </Col>

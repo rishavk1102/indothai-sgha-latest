@@ -20,7 +20,7 @@ import Edit_Flight_type from "../../components/Edit_Flight_type.js";
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
 
 const FlightType = () => {
-    const { role, roleId } = useAuth(); // Get roleId from the context
+    const { role, roleId, can } = useAuth(); // Get roleId from the context
     const PAGE_NAME = PAGE_PERMISSION_NAMES.networkFlightTypes;
     const socket = getSocket();
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -162,6 +162,7 @@ const FlightType = () => {
                 subtitle="Flight categories (for example Scheduled and Non-Scheduled) used for pricing."
                 items={[{ label: "Flight types" }]}
                 primaryLabel="Add flight type"
+                permissionPage={PAGE_NAME}
                 onPrimary={() => setVisible(true)}
             />
                     <EmployeeRelatedLinks
@@ -232,6 +233,7 @@ const FlightType = () => {
                                                     </div>
                                                 </td>
                                                 <td>
+                                                    {can(PAGE_NAME, "edit") ? (
                                                     <Button
                                                         tooltip="Edit"
                                                         icon="pi pi-pencil"
@@ -243,6 +245,8 @@ const FlightType = () => {
                                                             setVisibleEdit(true);
                                                         }}
                                                     />
+                                                    ) : null}
+                                                    {can(PAGE_NAME, "add") ? (
                                                     <Button
                                                         tooltip="Duplicate"
                                                         icon="pi pi-copy"
@@ -251,6 +255,8 @@ const FlightType = () => {
                                                         style={{ width: '30px' }}
                                                         onClick={() => handleDuplicate(ft.Flight_type_id)}
                                                     />
+                                                    ) : null}
+                                                    {can(PAGE_NAME, "delete") ? (
                                                     <Button
                                                         tooltip="Delete"
                                                         icon="pi pi-trash"
@@ -259,6 +265,7 @@ const FlightType = () => {
                                                         style={{ width: '30px' }}
                                                         onClick={() => handleDeleteFlightType(ft.Flight_type_id)}
                                                     />
+                                                    ) : null}
                                                 </td>
                                             </tr>
                                         ))}

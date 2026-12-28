@@ -18,6 +18,48 @@ const {
 } = require("../services/commentThread");
 const { submissionThrottle } = require("../middleware/submissionThrottle");
 const { getIO } = require("../sockets/socketHandler");
+const jwt = require("jsonwebtoken");
+const {
+  loadScope,
+  allowsSubmission,
+  submissionScopeWhere,
+} = require("../services/airportScope");
+
+function readRequestToken(req) {
+  const header = req.headers.authorization || "";
+  const bearer = /^Bearer\s+/i.test(header) ? header.replace(/^Bearer\s+/i, "").trim() : "";
+  return req.cookies?.accessToken || bearer || "";
+}
+
+router.use((req, res, next) => {
+  const token = readRequestToken(req);
+  if (!token) return next();
+  jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
+    if (err || !user) return next();
+    req.user = user;
+    try {
+      req.scope = await loadScope(user.id, user.Role_id || user.role_id);
+    } catch (scopeError) {
+      return res.status(500).json({ message: "Could not check airport access" });
+    }
+    return next();
+  });
+});
+
+router.param("submission_id", async (req, res, next, submissionId) => {
+  try {
+    if (!req.scope || req.scope.unrestricted || req.scope.isClient) return next();
+    const row = await ClientAnnexASubmission.findByPk(submissionId, {
+      attributes: ["submission_id", "form_details"],
+    });
+    if (!row || !allowsSubmission(req.scope, row)) {
+      return res.status(404).json({ message: "Submission not found" });
+    }
+    return next();
+  } catch (error) {
+    return res.status(500).json({ message: error.message });
+  }
+});
 
 /**
  * Utility: Truncate a string for display
@@ -604,6 +646,9 @@ router.get("/annex-a-submissions", async (req, res) => {
       whereClause.agreement_year = yearInt;
     }
 
+    const scoped = submissionScopeWhere(req.scope);
+    if (scoped) whereClause[Op.and] = [scoped];
+
     // Fetch submissions
     const submissions = await ClientAnnexASubmission.findAll({
       where: whereClause,
@@ -674,6 +719,8 @@ router.get("/annex-a-submissions-list", async (req, res) => {
     if (airportId) {
       baseFilters.push(airportFormDetailsCondition(airportId));
     }
+    const scoped = submissionScopeWhere(req.scope);
+    if (scoped) baseFilters.push(scoped);
 
     const tabFilters = [];
     if (status) {

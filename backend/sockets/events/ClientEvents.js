@@ -5,6 +5,7 @@ const Airport = require("../../Models/Airport");
 const Client = require("../../Models/Client");
 const Airline = require("../../Models/Airlines");
 const checkSocketPermission = require("../../middleware/checkSocketPermission");
+const { requireSocketScope, airportWhere, allowsAirport } = require("../../services/airportScope");
 
 
 module.exports = (io, socket) => {
@@ -40,6 +41,9 @@ module.exports = (io, socket) => {
                 whereClause.business_id = business_id;
             }
 
+            const scope = await requireSocketScope(socket, 'view-clients-error');
+            if (!scope) return;
+            Object.assign(whereClause, airportWhere(scope, 'airport_id'));
 
             const clients = await Client.findAll({
                 where: whereClause,
@@ -86,6 +90,11 @@ module.exports = (io, socket) => {
             return socket.emit('fetch-clients-by-business-error', { message: error });
         }
         try {
+            const scope = await requireSocketScope(socket, 'fetch-clients-by-business-error');
+            if (!scope) return;
+            if (!allowsAirport(scope, airport_id)) {
+                return socket.emit('fetch-clients-by-business-error', { message: 'No clients found.' });
+            }
             const clients = await Client.findAll({
                 where: { business_id, airport_id },
                 attributes: ['client_id', 'name']
@@ -111,6 +120,11 @@ module.exports = (io, socket) => {
             return socket.emit('fetch-clients-by-airport-error', { message: error });
         }
         try {
+            const scope = await requireSocketScope(socket, 'fetch-clients-by-airport-error');
+            if (!scope) return;
+            if (!allowsAirport(scope, airport_id)) {
+                return socket.emit('fetch-clients-by-airport-error', { message: 'No clients found.' });
+            }
             const clients = await Client.findAll({
                 where: { airport_id },
                 attributes: ['client_id', 'name']
@@ -136,8 +150,10 @@ module.exports = (io, socket) => {
             return socket.emit('fetch-clients-by-business-error', { message: error });
         }
         try {
+            const scope = await requireSocketScope(socket, 'fetch-clients-by-only-business-error');
+            if (!scope) return;
             const clients = await Client.findAll({
-                where: { business_id },
+                where: { business_id, ...airportWhere(scope, 'airport_id') },
                 attributes: ['client_id', 'name']
             });
             if (!clients || clients.length === 0) {
@@ -168,6 +184,13 @@ module.exports = (io, socket) => {
                 order: [['client_id', 'ASC']] // Get the first client record
             });
             if (!client) {
+                return socket.emit('fetch-client-by-registration-error', {
+                    message: 'No client found for this registration ID.'
+                });
+            }
+            const scope = await requireSocketScope(socket, 'fetch-client-by-registration-error');
+            if (!scope) return;
+            if (!allowsAirport(scope, client.airport_id)) {
                 return socket.emit('fetch-client-by-registration-error', {
                     message: 'No client found for this registration ID.'
                 });

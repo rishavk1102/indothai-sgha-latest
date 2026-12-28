@@ -55,6 +55,28 @@ table .p-chip span{
     width: 40px;
     height: 40px;
 }
+.roles-permission-sidebar.p-sidebar {
+    position: fixed;
+    top: 60px;
+    right: 0;
+    bottom: 0;
+    left: auto;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    z-index: 10000;
+}
+.roles-permission-sidebar .p-sidebar-header {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    min-height: 44px;
+    padding: 4px 12px;
+}
+.roles-permission-sidebar .p-sidebar-close {
+    position: static;
+    left: auto;
+}
 .rpprofile h5{
     font-family:'Roboto', sans-serif !important;
      font-weight: 600;
@@ -1094,11 +1116,12 @@ table td p{
   padding: 0;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 16px;
 }
 .airport_list ul li{
-    width: calc(33% - 11px);
-    margin-bottom: 1.5%;
+    width: calc((100% - 32px) / 3);
+    margin-bottom: 0;
     padding: 20px;
     transition: all .5s;
     display: block;

@@ -21,7 +21,7 @@ const VerifyEmployee = () => {
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
     const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
     const [dataLoaded, setDataLoaded] = useState({ employees: false, roles: false, count: false });
-    const { role, roleId, userId } = useAuth(); // Get roleId from the context
+    const { role, roleId, userId, can } = useAuth(); // Get roleId from the context
     const socket = getSocket();
     const [activeIndex, setActiveIndex] = useState(0);
     const [editModes, setEditModes] = useState({});
@@ -321,9 +321,10 @@ const VerifyEmployee = () => {
 
         if (!employeeData.date) newErrors.date = 'Join Date is required';
         if (!employeeData.role) newErrors.role = 'Role is required';
-        if (!employeeData.business_ids || employeeData.business_ids.length === 0)
+        const seesEveryAirport = String(employeeData.role || '').toLowerCase() === 'admin';
+        if (!seesEveryAirport && (!employeeData.business_ids || employeeData.business_ids.length === 0))
             newErrors.business_ids = 'At least one business must be selected';
-        if (!employeeData.airport_ids || employeeData.airport_ids.length === 0)
+        if (!seesEveryAirport && (!employeeData.airport_ids || employeeData.airport_ids.length === 0))
             newErrors.airport_ids = 'At least one airport must be selected';
 
         return newErrors;
@@ -513,7 +514,7 @@ const VerifyEmployee = () => {
                                                                     className='border-0'
                                                                 />
                                                             </>
-                                                        ) : (
+                                                        ) : can(PAGE_NAME, "edit") ? (
                                                             <Button
                                                                 //label="Edit"
                                                                 icon="pi pi-pencil"
@@ -523,7 +524,7 @@ const VerifyEmployee = () => {
                                                                 style={{ width: '32px' }}
                                                                 className='border-0'
                                                             />
-                                                        )}
+                                                        ) : null}
                                                     </div>
                                                     
                                                 </td>

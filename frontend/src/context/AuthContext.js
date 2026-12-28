@@ -1,7 +1,7 @@
 // src/context/AuthContext.js
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
 import api from "../api/axios";
-import { connectSocket, disconnectSocket } from "./socket";
+import { connectSocket, disconnectSocket, getSocket } from "./socket";
 
 const AuthContext = createContext();
 
@@ -14,6 +14,27 @@ export const AuthProvider = ({ children }) => {
   const [imgUrl, setImgUrl] = useState(null);
   const [loading, setLoading] = useState(true);
   const [socketConnected, setSocketConnected] = useState(false);
+  const [permissionsByPage, setPermissionsByPage] = useState({});
+
+  const loadPermissions = async () => {
+    try {
+      const response = await api.get("/roles/my-permissions");
+      const next = {};
+      (response.data || []).forEach((row) => {
+        if (row.page_name) next[row.page_name] = row;
+      });
+      setPermissionsByPage(next);
+    } catch (error) {
+      console.error("Permission load failed:", error);
+      setPermissionsByPage({});
+    }
+  };
+
+  const can = useCallback((pageName, action = "view") => {
+    if (String(role || "").toLowerCase() === "superadmin") return true;
+    return Boolean(permissionsByPage[pageName]?.[`can_${action}`]);
+  }, [role, permissionsByPage]);
+
   const checkAuthStatus = async () => {
     try {
       const userType = sessionStorage.getItem("role");
@@ -34,6 +55,9 @@ export const AuthProvider = ({ children }) => {
       if (isAuthenticated && role) {
         sessionStorage.setItem("role", role);
         if (roleId != null) sessionStorage.setItem("roleId", String(roleId));
+        await loadPermissions();
+      } else {
+        setPermissionsByPage({});
       }
 
       // ✅ Connect to socket if not already connected
@@ -54,7 +78,7 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const login = (authData) => {
+  const login = async (authData) => {
     // Clear any leftover draft/workflow/Annex A cache from a previous session before storing new auth.
     sessionStorage.clear();
     try {
@@ -74,6 +98,8 @@ export const AuthProvider = ({ children }) => {
     sessionStorage.setItem("roleId", authData.roleId);
     if (authData.accessToken) sessionStorage.setItem("accessToken", authData.accessToken);
     if (authData.refreshToken) sessionStorage.setItem("refreshToken", authData.refreshToken);
+
+    await loadPermissions();
 
     // Immediately connect socket on login
     connectSocket()
@@ -114,6 +140,7 @@ export const AuthProvider = ({ children }) => {
       setUserId(null);
       setUsername(null);
       setImgUrl(null);
+      setPermissionsByPage({});
       sessionStorage.clear(); // Clear everything from session storage
     }
   };
@@ -128,6 +155,17 @@ export const AuthProvider = ({ children }) => {
     return () => clearInterval(intervalId);
   }, []);
 
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    const socket = getSocket();
+    if (!socket) return undefined;
+    const refresh = () => {
+      loadPermissions();
+    };
+    socket.on("PermissionsUpdated", refresh);
+    return () => socket.off("PermissionsUpdated", refresh);
+  }, [isAuthenticated, socketConnected]);
+
   return (
     <AuthContext.Provider
       value={{
@@ -140,6 +178,7 @@ export const AuthProvider = ({ children }) => {
         logout,
         loading,
         imgUrl,
+        can,
       }}
     >
       {!loading && children}

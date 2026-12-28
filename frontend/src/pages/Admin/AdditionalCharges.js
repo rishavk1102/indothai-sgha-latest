@@ -21,7 +21,7 @@ import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISS
 
 
 const AdditionalCharges = () => {
-    const { roleId, userId } = useAuth();
+    const { roleId, userId, can } = useAuth();
     const PAGE_NAME = PAGE_PERMISSION_NAMES.pricingAdditional;
     const socket = getSocket();
     const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -251,6 +251,7 @@ const AdditionalCharges = () => {
                 subtitle="Extra services (GPU, air starter, and so on) clients can add on top of handling."
                 items={[{ label: "Additional charges" }]}
                 primaryLabel="Add charge"
+                permissionPage={PAGE_NAME}
                 onPrimary={() => setVisibleRight(true)}
             />
             <EmployeeRelatedLinks
@@ -351,13 +352,14 @@ const AdditionalCharges = () => {
                                     </td>
                                     <td>{c.Remarks || "-"}</td>
                                     <td className="text-nowrap">
+                                        {can(PAGE_NAME, "edit") ? (
                                         <Button
                                             icon="pi pi-pencil"
                                             className="p-button-sm p-button-text text-primary p-0"
                                             onClick={() => handleEdit(c)}
                                         />
-
-
+                                        ) : null}
+                                        {can(PAGE_NAME, "delete") ? (
                                         <Button
                                             tooltip="Delete"
                                             icon="pi pi-trash"
@@ -367,6 +369,7 @@ const AdditionalCharges = () => {
                                             text
                                             onClick={() => handleDelete(c.Additional_charges_id)}
                                         />
+                                        ) : null}
                                     </td>
                                 </tr>
                             ); })

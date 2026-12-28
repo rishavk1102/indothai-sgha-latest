@@ -9,10 +9,15 @@ import {
   EmployeePageHeader,
   EmployeeRelatedLinks,
   EMPLOYEE_ROUTES,
+  PAGE_PERMISSION_NAMES,
 } from "../../components/EmployeePageChrome";
+import { useAuth } from "../../context/AuthContext";
 
 const TemplatesHub = () => {
   const navigate = useNavigate();
+  const { can } = useAuth();
+  const builderPage = PAGE_PERMISSION_NAMES.templatesBuilder;
+  const pdfPage = PAGE_PERMISSION_NAMES.templatesPdfImport;
   const [yearsWithStatus, setYearsWithStatus] = useState([]);
   const [loading, setLoading] = useState(true);
 
@@ -104,8 +109,10 @@ const TemplatesHub = () => {
         items={[{ label: "Templates" }]}
         primaryLabel="Create template"
         primaryIcon="pi pi-plus"
+        permissionPage={builderPage}
         onPrimary={() => navigate(EMPLOYEE_ROUTES.builder)}
         extra={
+          can(pdfPage, "add") ? (
           <Button
             label="Import PDF"
             icon="pi pi-upload"
@@ -113,6 +120,7 @@ const TemplatesHub = () => {
             outlined
             onClick={() => navigate(EMPLOYEE_ROUTES.pdfImport)}
           />
+          ) : null
         }
       />
 
@@ -133,6 +141,7 @@ const TemplatesHub = () => {
               </span>
               <h5>Start blank</h5>
               <p>Open the builder and add a year, then fill Main Agreement, Annex A, and Annex B.</p>
+              {can(builderPage, "add") ? (
               <Button
                 label="Open builder"
                 icon="pi pi-arrow-right"
@@ -141,6 +150,7 @@ const TemplatesHub = () => {
                 severity="warning"
                 onClick={() => navigate(EMPLOYEE_ROUTES.builder)}
               />
+              ) : null}
             </Card.Body>
           </Card>
         </Col>
@@ -152,6 +162,7 @@ const TemplatesHub = () => {
               </span>
               <h5>Import PDF</h5>
               <p>Upload an SGHA PDF, review the parsed sections, then continue in the builder.</p>
+              {can(pdfPage, "add") ? (
               <Button
                 label="Upload PDF"
                 icon="pi pi-arrow-right"
@@ -160,6 +171,16 @@ const TemplatesHub = () => {
                 severity="warning"
                 onClick={() => navigate(EMPLOYEE_ROUTES.pdfImport)}
               />
+              ) : can(pdfPage, "view") ? (
+              <Button
+                label="Open import"
+                icon="pi pi-arrow-right"
+                iconPos="right"
+                className="py-2"
+                severity="warning"
+                onClick={() => navigate(EMPLOYEE_ROUTES.pdfImport)}
+              />
+              ) : null}
             </Card.Body>
           </Card>
         </Col>
@@ -194,6 +215,7 @@ const TemplatesHub = () => {
               <i className="pi pi-inbox mb-3" style={{ fontSize: "2rem", color: "#924a97" }} />
               <h5>No templates yet</h5>
               <p className="text-muted mb-3">Create a blank template or import a PDF to seed the library.</p>
+              {can(builderPage, "add") ? (
               <Button
                 label="Create template"
                 icon="pi pi-plus"
@@ -201,6 +223,7 @@ const TemplatesHub = () => {
                 severity="warning"
                 onClick={() => navigate(EMPLOYEE_ROUTES.builder)}
               />
+              ) : null}
             </div>
           ) : (
             <Table responsive hover className="mb-0">
@@ -231,6 +254,7 @@ const TemplatesHub = () => {
                       <Tag value={row.sections.annexB ? "Saved" : "Empty"} severity={row.sections.annexB ? "success" : "secondary"} />
                     </td>
                     <td data-label="Action">
+                      {can(builderPage, "edit") ? (
                       <Button
                         label="Open in builder"
                         icon="pi pi-pencil"
@@ -239,6 +263,7 @@ const TemplatesHub = () => {
                         severity="help"
                         onClick={() => openBuilder(row)}
                       />
+                      ) : null}
                     </td>
                   </tr>
                 ))}

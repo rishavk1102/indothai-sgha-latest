@@ -47,6 +47,12 @@ const checkSocketPermission = async (role_id, action, pageName) => {
       return { allowed: false, error: 'Missing role_id in request data' };
     }
 
+    const Role = require('../Models/Role');
+    const role = await Role.findByPk(role_id);
+    if (role && String(role.role_name).toLowerCase() === 'superadmin') {
+      return { allowed: true };
+    }
+
     const page = await findPageByName(pageName);
     if (!page) {
       return { allowed: false, error: `Page "${pageName}" not found` };

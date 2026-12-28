@@ -15,7 +15,7 @@ import { InputText } from "primereact/inputtext";
 import api from "../api/axios.js";
 import EditCharge from "./EditCharge.js";
 const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
-  const { role, roleId } = useAuth(); // Get roleId from the context
+  const { role, roleId, can } = useAuth(); // Get roleId from the context
   const socket = getSocket();
   const navigate = useNavigate();
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
@@ -193,6 +193,7 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
           </p>
         </Col>
         <Col md={4} lg={4} className="px-1 text-end">
+          {can(page_name, "add") ? (
           <Button
             label="New Charges"
             icon="pi pi-plus"
@@ -201,6 +202,7 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
             style={{ fontSize: '14px' }}
             onClick={() => setVisibleRight(true)}
           />
+          ) : null}
         </Col>
       </Row>
       <Row>
@@ -276,6 +278,7 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
               </td>
 
               <td>
+                {can(page_name, "edit") ? (
                 <Button
                   tooltip="Edit"
                   icon="pi pi-pencil"
@@ -289,6 +292,8 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
                     setVisibleRight2(true);
                   }}
                 />
+                ) : null}
+                {can(page_name, "add") ? (
                 <Button
                   tooltip="Duplicate"
                   icon="pi pi-copy"
@@ -298,6 +303,8 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
                   text
                   tooltipOptions={{ position: "top" }}
                   onClick={() => handleDuplicate(charge.charges_id)} />
+                ) : null}
+                {can(page_name, "delete") ? (
                 <Button
                   tooltip="Delete"
                   icon="pi pi-trash"
@@ -308,6 +315,7 @@ const Chargesdata = ({ aircraft_data, onClose, page_name }) => {
                   text
                   onClick={() => handleDelete(charge.charges_id)}
                 />
+                ) : null}
               </td>
             </tr>
           )) : (

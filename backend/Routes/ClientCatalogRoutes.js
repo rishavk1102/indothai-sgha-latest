@@ -7,6 +7,11 @@ const CompanyAircraft = require('../NewModels/CompanyAircraft');
 const NewAdditionalCharges = require('../NewModels/NewAdditionalCharges');
 const Airport = require('../Models/Airport');
 const { authenticateToken } = require('../middleware/authMiddleware');
+const { loadScope, airportWhere, allowsAirport } = require('../services/airportScope');
+
+async function staffScope(req) {
+  return loadScope(req.user.id, req.user.Role_id || req.user.role_id);
+}
 
 const router = express.Router();
 
@@ -17,7 +22,9 @@ const router = express.Router();
  */
 router.get('/catalog/airports', authenticateToken, async (req, res) => {
   try {
+    const scope = await staffScope(req);
     const rows = await Airport.findAll({
+      where: airportWhere(scope, 'airport_id'),
       attributes: ['airport_id', 'name', 'iata', 'city'],
       order: [['name', 'ASC'], ['airport_id', 'ASC']],
       limit: 500,
@@ -58,8 +65,14 @@ router.get('/catalog/aircraft-options', authenticateToken, async (req, res) => {
       order: [['Aircraft_name', 'ASC'], ['aircraft_id', 'ASC']],
       limit: 500,
     };
+    const scope = await staffScope(req);
     if (Number.isFinite(airportId) && airportId > 0) {
+      if (!allowsAirport(scope, airportId)) {
+        return res.status(200).json({ message: 'Aircraft options retrieved successfully', data: [] });
+      }
       query.where = { airport_id: airportId };
+    } else {
+      query.where = airportWhere(scope, 'airport_id');
     }
     const rows = await CompanyAircraft.findAll(query);
     return res.status(200).json({
@@ -152,7 +165,9 @@ router.get('/catalog/aircraft-types', authenticateToken, async (req, res) => {
 
 router.get('/catalog/additional-charges', authenticateToken, async (req, res) => {
   try {
+    const scope = await staffScope(req);
     const rows = await NewAdditionalCharges.findAll({
+      where: airportWhere(scope, 'Airport_id'),
       attributes: [
         'Additional_charges_id',
         'Service_name',

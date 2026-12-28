@@ -5,6 +5,7 @@ const Airline = require('../Models/Airlines');
 const { authenticateToken } = require('../middleware/authMiddleware');
 const { checkPermission } = require('../middleware/checkPermission');
 const { getIO } = require('../sockets/socketHandler');
+const { scopeFromRequest, rejectAirport } = require('../services/airportScope');
 
 // Add Airline
 router.post('/add_airline/:page_name', authenticateToken, checkPermission('add'), async (req, res) => {
@@ -12,6 +13,8 @@ router.post('/add_airline/:page_name', authenticateToken, checkPermission('add')
     let transaction;
 
     try {
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, airport_id)) return;
         transaction = await sequelize.transaction();
 
         const newAirline = await Airline.create({
@@ -51,6 +54,11 @@ router.put('/edit_airline/:airline_id/:page_name', authenticateToken, checkPermi
         const airline = await Airline.findByPk(airline_id, { transaction });
 
         if (!airline) return res.status(404).json({ message: 'Airline not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, airline.airport_id) || rejectAirport(res, scope, airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         await airline.update({
             airport_id,
@@ -88,6 +96,11 @@ router.delete('/delete_airline/:airline_id/:page_name', authenticateToken, check
         const airline = await Airline.findByPk(airline_id, { transaction });
 
         if (!airline) return res.status(404).json({ message: 'Airline not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, airline.airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         await airline.destroy({ transaction });
         await transaction.commit();
@@ -116,6 +129,11 @@ router.post('/duplicate_airline/:airline_id/:page_name', authenticateToken, chec
         const original = await Airline.findByPk(airline_id, { transaction });
 
         if (!original) return res.status(404).json({ message: 'Original airline not found' });
+        const scope = await scopeFromRequest(req);
+        if (rejectAirport(res, scope, original.airport_id)) {
+            await transaction.rollback();
+            return;
+        }
 
         const duplicate = await Airline.create({
             airport_id: original.airport_id,

@@ -35,6 +35,8 @@ export const connectSocket = async () => {
           reconnectionDelay: 1000,
           reconnectionAttempts: 5,
           timeout: 10000,
+          withCredentials: true,
+          auth: (cb) => cb({ token: sessionStorage.getItem("accessToken") || "" }),
         });
       }
 

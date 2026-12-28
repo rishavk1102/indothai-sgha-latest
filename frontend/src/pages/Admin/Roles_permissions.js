@@ -15,6 +15,7 @@ import GifLoder from '../../interfaces/GifLoder';
 import { Dialog } from "primereact/dialog";
 import { useDebounce } from 'use-debounce'; // First, install it via npm
 import { EmployeePageHeader, EmployeeRelatedLinks, EMPLOYEE_ROUTES, PAGE_PERMISSION_NAMES } from "../../components/EmployeePageChrome";
+import { isActivePermissionPage } from "../../utils/permissionPages";
 const Roles_permissions = () => {
   const navigate = useNavigate();
   const socket = getSocket();
@@ -24,17 +25,12 @@ const Roles_permissions = () => {
   const [debouncedSearch] = useDebounce(searchTerm, 500); // 500ms debounce
   const [visibleRight, setVisibleRight] = useState(false);
   const [visibleRight2, setVisibleRight2] = useState(false);
-  const { role, roleId } = useAuth(); // Get roleId from the context
+  const [editingRole, setEditingRole] = useState(null);
+  const { role, roleId, can } = useAuth(); // Get roleId from the context
   const PAGE_NAME = PAGE_PERMISSION_NAMES.peopleRoles;
   const [loading, setLoading] = useState(true);  // Block UI until all fetches succeed
   const [unauthorized, setUnauthorized] = useState(false); // Show Dialog if error
   const [rolesWithPermissions, setRolesWithPermissions] = useState([]);
-  const permissionLabels = {
-    can_view: "View",
-    can_add: "Add",
-    can_edit: "Edit",
-    can_delete: "Delete",
-  };
   const [showAllRoles, setShowAllRoles] = useState({});
   const toggleShowAll = (roleId) => {
     setShowAllRoles(prev => ({ ...prev, [roleId]: !prev[roleId] }));
@@ -138,10 +134,14 @@ const Roles_permissions = () => {
 
       <EmployeePageHeader
         title="Roles and permissions"
-        subtitle="What each role can view, add, edit, and delete."
+        subtitle="Which pages each role can open, add, edit, or delete."
         items={[{ label: "Roles and permissions" }]}
         primaryLabel="Add role"
-        onPrimary={() => setVisibleRight(true)}
+        permissionPage={PAGE_NAME}
+        onPrimary={() => {
+          setEditingRole(null);
+          setVisibleRight(true);
+        }}
       />
       <EmployeeRelatedLinks
         links={[
@@ -200,7 +200,9 @@ const Roles_permissions = () => {
 
                   {rolesWithPermissions.map((role) => {
                     const showAll = showAllRoles[role.Role_id] || false;
-                    const items = role.Permissions || [];
+                    const items = (role.Permissions || []).filter((perm) =>
+                      isActivePermissionPage(perm.Page?.name)
+                    );
                     const visibleItems = showAll ? items : items.slice(0, 4);
 
                     return (
@@ -212,12 +214,12 @@ const Roles_permissions = () => {
                             {visibleItems.map((perm, i) => (
                               <li key={i}>
                                 <span>{perm.Page?.name || 'Unknown Page'}</span>
-                                <small>
-                                  {Object.entries(perm)
-                                    .filter(([key, val]) => permissionLabels[key] && val)
-                                    .map(([key]) => permissionLabels[key])
-                                    .join(", ")}
-                                </small>
+                                <small>{[
+                                  perm.can_view && "View",
+                                  perm.can_add && "Add",
+                                  perm.can_edit && "Edit",
+                                  perm.can_delete && "Delete",
+                                ].filter(Boolean).join(" · ") || "No access"}</small>
                               </li>
                             ))}
 
@@ -239,6 +241,7 @@ const Roles_permissions = () => {
                         <td>{role.role_description || '-'}</td>
 
                         <td className="text-center">
+                          {can(PAGE_NAME, "edit") ? (
                           <Button
                             icon="pi pi-pencil"
                             severity="secondary"
@@ -247,8 +250,12 @@ const Roles_permissions = () => {
                             text
                             tooltip="Edit"
                             tooltipOptions={{ position: "left" }}
-                            onClick={() => setVisibleRight(true)}
+                            onClick={() => {
+                              setEditingRole(role);
+                              setVisibleRight(true);
+                            }}
                           />
+                          ) : null}
                         </td>
                       </tr>
                     );
@@ -261,8 +268,24 @@ const Roles_permissions = () => {
         </Col>
       </Row>
 
-      <Sidebar visible={visibleRight} position="right" style={{ width: '500px' }} onHide={() => setVisibleRight(false)}>
-        <Permissions onClose={() => setVisibleRight(false)} />
+      <Sidebar
+        className="roles-permission-sidebar"
+        visible={visibleRight}
+        position="right"
+        style={{ width: '720px' }}
+        onHide={() => {
+          setVisibleRight(false);
+          setEditingRole(null);
+        }}
+      >
+        <Permissions
+          key={editingRole?.Role_id || "new-role"}
+          initialRole={editingRole}
+          onClose={() => {
+            setVisibleRight(false);
+            setEditingRole(null);
+          }}
+        />
       </Sidebar>
 
       <Sidebar visible={visibleRight2} position="right" style={{ width: '500px' }} onHide={() => setVisibleRight2(false)}>
